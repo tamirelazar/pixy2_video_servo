@@ -8,6 +8,7 @@ libpixyusb2_src = os.path.join(root_dir, 'src', 'libpixyusb2', 'src')
 libpixyusb2_inc = os.path.join(root_dir, 'src', 'libpixyusb2', 'include')
 common_inc = os.path.join(root_dir, 'src', 'common', 'inc')
 common_src = os.path.join(root_dir, 'src', 'common', 'src')
+arduino_inc = os.path.join(root_dir, 'src', 'arduino', 'libraries', 'Pixy2')
 
 # Source files
 sources = [
@@ -22,6 +23,7 @@ sources = [
 include_dirs = [
     libpixyusb2_inc,
     common_inc,
+    arduino_inc,  # Add Arduino libraries directory
     '/usr/local/include/libusb-1.0',
     os.path.join(root_dir, 'src')  # Add this to help with relative includes
 ]
