@@ -1,7 +1,6 @@
 #include <string.h>
 #include "libpixyusb2.h"
 #include <stdio.h>
-#include <libusb-1.0/libusb.h>
 
 Pixy2  pixy_instance;
 
@@ -20,11 +19,6 @@ extern "C" {
 void set_debug(bool enable)
 {
     debug_enabled = enable;
-}
-
-void libusb_set_debug(libusb_context *ctx, int level)
-{
-    ::libusb_set_debug(ctx, level);
 }
 
 #ifdef __cplusplus
