@@ -15,10 +15,15 @@
 
 
 #include <stdio.h>
-#include "pixydefs.h"
-#include "usblink.h"
+#include <stdlib.h>
+#include <unistd.h>
+#include <signal.h>
+#include <string.h>
+#include "../../common/inc/pixydefs.h"
+#include "../include/usblink.h"
+#include "../include/util.h"
+#include <libusb-1.0/libusb.h>
 #include "debuglog.h"
-#include "util.h"
 
 USBLink::USBLink()
 {
