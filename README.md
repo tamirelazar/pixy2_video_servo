@@ -8,13 +8,13 @@ Before building and running the video servo system, ensure you have the followin
 
 ### macOS
 ```bash
-brew install swig libusb portaudio ffmpeg
+brew install swig libusb portaudio ffmpeg timg
 ```
 
 ### Ubuntu/Debian
 ```bash
 sudo apt-get update
-sudo apt-get install -y swig libusb-1.0-0-dev python3-dev portaudio19-dev ffmpeg
+sudo apt-get install -y swig libusb-1.0-0-dev python3-dev portaudio19-dev ffmpeg timg
 ```
 
 Alternatively, you can use the provided installation script:
@@ -91,8 +91,16 @@ python3 video_servo.py
 
 - Video/Audio:
   - `r`: Toggle recording (video + audio)
-  - `p`: Toggle preview
+  - `p`: Toggle display mode (terminal/window)
   - `q`: Quit
+
+### Display Modes
+The system supports two display modes for the video preview:
+
+- **Terminal Display** (default): Displays the video directly in the terminal using timg. This mode is useful for remote connections or when you want to keep everything in a single terminal window.
+- **Window Display**: Shows the video in a separate OpenCV window.
+
+Toggle between these modes using the `p` key.
 
 ### Audio Recording
 The system now supports audio recording alongside video capture. When enabled in the `config.json` file, audio will be recorded from your selected microphone whenever video recording is active. The recordings are automatically combined using FFmpeg after recording stops.
@@ -187,54 +195,4 @@ Key features:
 
 ### Configuration
 
-Configure synchronization in the `config.json` file:
-
-```json
-"sync": {
-  "buffer_size": 30,           // Number of frames to keep in sync buffer
-  "enabled": true,             // Enable/disable synchronization
-  "max_drift_warning_ms": 50,  // Threshold for warning on sync drift
-  "max_drift_error_ms": 100,   // Threshold for error on sync drift
-  "stretch_threshold_ms": 100  // Minimum time difference (ms) required to trigger time stretching
-}
-```
-
-Enable sync debugging in the `config.json` file:
-
-```json
-"debug": {
-  "show_sync_info": true       // Show sync quality info on frames
-}
-```
-
-### Accessing Synchronized Media
-
-External applications can access synchronized media in real-time:
-
-```python
-from video_servo_interface import get_synchronized_media
-
-# Get synchronized media
-sync_quality, frame, audio_data, timestamp = get_synchronized_media()
-
-# sync_quality: Dictionary with stats about sync quality (avg_drift, max_drift)
-# frame: The synchronized video frame (numpy array)
-# audio_data: The synchronized audio data (bytes)
-# timestamp: Current timestamp (milliseconds)
-```
-
-See `test_sync.py` for a complete example of a program that accesses synchronized media streams.
-
-### Testing Synchronization
-
-You can test the audio-video synchronization with the included test script:
-
-```bash
-python3 src/test_sync_fix.py
-```
-
-This script demonstrates the time-stretching algorithm by:
-1. Finding the latest recorded audio and video files
-2. Analyzing their durations and determining which file needs to be stretched
-3. Creating a synchronized output file with perfect audio-video alignment
-4. Providing options to play and verify the synchronized output 
+Configure synchronization in the `config.json`

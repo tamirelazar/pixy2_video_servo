@@ -49,3 +49,4 @@ obj/
 logs/
 output/
 python_demos/share/*
+.aider*

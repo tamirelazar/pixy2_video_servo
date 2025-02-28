@@ -26,6 +26,16 @@ import fcntl
 import platform
 import atexit
 import threading
+import shutil
+
+# Try to import Rich components for UI
+try:
+    from rich.panel import Panel
+    from rich.console import Console
+    from rich.layout import Layout
+    RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
 
 # Import audio recorder module
 from audio_recorder import AudioRecorder, combine_audio_video, select_audio_device
@@ -115,7 +125,11 @@ DEFAULT_CONFIG = {
         "output_dir": "output",
         "codec": "XVID",
         "fps": 30,
-        "show_preview": True
+        "show_preview": "normal",  # Changed from True to "normal" to support multiple preview modes
+        "width": 316,
+        "height": 208,
+        "terminal_update_interval": 0.2,  # Update terminal preview at 5 FPS (0.2 sec intervals)
+        "pause_on_exit": True
     },
     "audio": {
         "enabled": True,
@@ -440,40 +454,233 @@ def suppress_pixy_output():
             logging.debug(stdout_value.strip())
 
 def load_config():
-    """Load configuration from file or create default"""
-    config_path = os.path.join(os.path.dirname(__file__), 'config.json')
-    
-    def deep_merge(source, destination):
-        """Deep merge two dictionaries, ensuring all keys are preserved"""
-        for key, value in source.items():
-            if key in destination:
-                if isinstance(value, dict) and isinstance(destination[key], dict):
-                    deep_merge(value, destination[key])
-                else:
-                    # Always take source value if not a dict
-                    destination[key] = value
-            else:
-                # Key not in destination, add it
-                destination[key] = value
-        return destination
+    """Load configuration from config.json"""
+    default_config = {
+        "video": {
+            "codec": "mp4v",
+            "fps": 15,
+            "show_preview": "normal",  # Changed from True to "normal"
+        },
+        "audio": {
+            "enabled": True,
+            "sample_rate": 44100,
+            "channels": 1,
+            "format": "paInt16",
+            "chunk_size": 1024,
+            "output_format": "wav",
+            "device_index": None
+        },
+        "servo": {
+            "update_interval": 0.016,  # 60Hz
+            "pan_gain": 200,          # Reduced from 250
+            "tilt_gain": 240,         # Reduced from 300
+            "velocity": {
+                "enabled": True,       # Enable velocity-based movement by default
+                "max_speed": 50,       # Reduced from 100 - units per second
+                "acceleration": 200,   # Reduced from 500 - units per second^2
+                "ramp_time": 0.3,     # Increased from 0.2 - Time to reach full speed
+                "min_speed": 2,       # Reduced from 5 - Minimum speed to maintain smooth motion
+                "smoothing": {
+                    "enabled": True,
+                    "factor": 0.8,    # Higher smoothing (0-1)
+                    "window": 3       # Number of samples for smoothing
+                },
+                "phases": {
+                    "accelerating": {
+                        "smoothing": 0.8,
+                        "min_duration": 0.1,  # Minimum time in acceleration phase
+                        "accel_scale": 1.0
+                    },
+                    "sustained": {
+                        "smoothing": 0.2,
+                        "velocity_maintain_factor": 0.95,  # Maintain at least 95% of target velocity
+                        "accel_scale": 0.9
+                    },
+                    "decelerating": {
+                        "smoothing": 0.7,
+                        "min_duration": 0.05,  # Minimum deceleration time
+                        "accel_scale": 0.8
+                    }
+                }
+            },
+            "integral": {
+                "enabled": False,     # Disabled integral term
+                "decay_factor": 0.98,
+                "max_limit": 1000,
+                "min_limit": -1000,
+                "anti_windup": True
+            },
+            "deadband": {
+                "enabled": True,
+                "error": 2.0,        # Reduced from 3.0
+                "output": 1.5,       # Reduced from 2.0
+                "integral_error": 1.0
+            },
+            "motion": {
+                "enabled": True,
+                "move_duration": 0.1,  # 100ms for smooth steps
+                "debug": True,        # Enable motion profiling debug
+                "acceleration": {
+                    "enabled": True,   # Enable acceleration control
+                    "max_accel": 1000, # Reduced from 5000 - Maximum acceleration
+                    "smoothing": 0.85  # Increased from 0.7 - Smoothing factor
+                },
+                "velocity": {
+                    "max": 500,       # Reduced from 2000 - Maximum velocity
+                    "min": 50         # Reduced from 100 - Minimum velocity
+                }
+            }
+        },
+        "movement_presets": {
+            "current": "balanced",  # Default preset
+            "presets": {
+                "smooth": {
+                    "description": "Smooth, slower movements with high precision",
+                    "servo": {
+                        "pan_gain": 180,
+                        "tilt_gain": 220,
+                        "velocity": {
+                            "max_speed": 30,
+                            "acceleration": 150,
+                            "ramp_time": 0.4,
+                            "min_speed": 1,
+                            "smoothing": {
+                                "factor": 0.9
+                            }
+                        },
+                        "motion": {
+                            "move_duration": 0.15,
+                            "acceleration": {
+                                "max_accel": 800,
+                                "smoothing": 0.9
+                            }
+                        },
+                        "deadband": {
+                            "error": 1.5,
+                            "output": 1.0
+                        }
+                    }
+                },
+                "responsive": {
+                    "description": "Quick movements with less smoothing",
+                    "servo": {
+                        "pan_gain": 220,
+                        "tilt_gain": 260,
+                        "velocity": {
+                            "max_speed": 70,
+                            "acceleration": 300,
+                            "ramp_time": 0.2,
+                            "min_speed": 3,
+                            "smoothing": {
+                                "factor": 0.7
+                            }
+                        },
+                        "motion": {
+                            "move_duration": 0.08,
+                            "acceleration": {
+                                "max_accel": 1200,
+                                "smoothing": 0.7
+                            }
+                        },
+                        "deadband": {
+                            "error": 2.5,
+                            "output": 2.0
+                        }
+                    }
+                },
+                "precise": {
+                    "description": "High precision with balanced speed",
+                    "servo": {
+                        "pan_gain": 200,
+                        "tilt_gain": 240,
+                        "velocity": {
+                            "max_speed": 40,
+                            "acceleration": 200,
+                            "ramp_time": 0.3,
+                            "min_speed": 1.5,
+                            "smoothing": {
+                                "factor": 0.85
+                            }
+                        },
+                        "motion": {
+                            "move_duration": 0.12,
+                            "acceleration": {
+                                "max_accel": 1000,
+                                "smoothing": 0.85
+                            }
+                        },
+                        "deadband": {
+                            "error": 1.8,
+                            "output": 1.2
+                        }
+                    }
+                },
+                "balanced": {
+                    "description": "Default balanced behavior",
+                    "servo": {
+                        "pan_gain": 200,
+                        "tilt_gain": 240,
+                        "velocity": {
+                            "max_speed": 50,
+                            "acceleration": 200,
+                            "ramp_time": 0.3,
+                            "min_speed": 2,
+                            "smoothing": {
+                                "factor": 0.8
+                            }
+                        },
+                        "motion": {
+                            "move_duration": 0.1,
+                            "acceleration": {
+                                "max_accel": 1000,
+                                "smoothing": 0.85
+                            }
+                        },
+                        "deadband": {
+                            "error": 2.0,
+                            "output": 1.5
+                        }
+                    }
+                }
+            }
+        },
+        "debug": {
+            "log_level": "DEBUG",  # Changed from INFO to DEBUG
+            "show_fps": True,
+            "suppress_pixy_debug": True,
+            "pid_debug": True,     # Enable PID debugging
+            "keep_audio_files": False,  # Clean up audio files after combining
+            "show_sync_info": False  # Add this line for sync info
+        },
+        "sync": {
+            "buffer_size": 30  # Add this line for sync buffer size
+        },
+        "terminal": {
+            "use_rich_ui": True,  # Use Rich UI instead of standard terminal handler
+            "refresh_rate": 10    # Refresh rate for the Rich UI in frames per second
+        }
+    }
     
     try:
-        if os.path.exists(config_path):
-            with open(config_path, 'r') as f:
+        # Check if config.json exists
+        if os.path.exists('config.json'):
+            # Load existing config
+            with open('config.json', 'r') as f:
                 loaded_config = json.load(f)
+                
                 # Start with loaded config and merge defaults on top
                 merged = loaded_config.copy()
-                deep_merge(DEFAULT_CONFIG, merged)
+                deep_merge(default_config, merged)
                 return merged
         else:
             # Save default config
-            os.makedirs(os.path.dirname(config_path), exist_ok=True)
-            with open(config_path, 'w') as f:
-                json.dump(DEFAULT_CONFIG, f, indent=4)
-            return DEFAULT_CONFIG.copy()
+            os.makedirs(os.path.dirname('config.json'), exist_ok=True)
+            with open('config.json', 'w') as f:
+                json.dump(default_config, f, indent=4)
+            return default_config.copy()
     except Exception as e:
         logging.warning(f"Error loading config, using defaults: {str(e)}")
-        return DEFAULT_CONFIG.copy()
+        return default_config.copy()
 
 # Load configuration
 CONFIG = load_config()
@@ -1273,50 +1480,76 @@ def analyze_log_file(log_file_path):
     except Exception as e:
         return f"Error analyzing log file: {str(e)}\n"
 
+def create_terminal_handler(use_rich=False):
+    """Factory function to create the appropriate terminal handler."""
+    if use_rich and RICH_AVAILABLE:
+        try:
+            from rich_terminal_handler import RichTerminalHandler
+            logger = logging.getLogger(__name__)
+            logger.info("Using Rich UI for terminal display")
+            
+            # Create and test the Rich terminal handler
+            rich_handler = RichTerminalHandler()
+            
+            # Simple functionality test to catch compatibility issues early
+            if hasattr(rich_handler, 'console') and hasattr(rich_handler, 'layout'):
+                return rich_handler
+            else:
+                logger.warning("Rich terminal handler created but missing expected attributes")
+                return TerminalHandler()
+                
+        except Exception as e:
+            # Fall back to standard terminal handler if there are any issues with Rich
+            logging.warning(f"Rich UI initialization failed: {str(e)}, falling back to standard terminal handler")
+            return TerminalHandler()
+    else:
+        if use_rich and not RICH_AVAILABLE:
+            logging.info("Rich UI requested but not available, using standard terminal handler")
+        else:
+            logging.info("Using standard terminal handler")
+        return TerminalHandler()
+
 def setup_logging():
-    """Setup logging configuration"""
-    # Create logs directory if it doesn't exist
-    logs_dir = "logs"
-    if not os.path.exists(logs_dir):
-        os.makedirs(logs_dir)
+    """Setup logging and create terminal handler for the interface"""
     
-    # Generate log filename with timestamp
+    # Get the timestamp for the log filename
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_file = os.path.join(logs_dir, f"pixy2_session_{timestamp}.log")
     
-    # Remove any existing handlers
-    root = logging.getLogger()
-    for handler in root.handlers[:]:
-        root.removeHandler(handler)
+    # Create logs directory if it doesn't exist
+    if not os.path.exists('logs'):
+        os.makedirs('logs')
+        
+    # Create log file with timestamp
+    log_file = os.path.join('logs', f'video_servo_{timestamp}.log')
     
-    # Create logger
-    root.setLevel(logging.DEBUG)
+    # Configure logging
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+        filename=log_file,
+        filemode='w'
+    )
     
-    # File handler - gets everything
-    file_handler = logging.FileHandler(log_file)
-    file_handler.setLevel(logging.DEBUG)
-    file_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
-    root.addHandler(file_handler)
+    # Create console handler for terminal output
+    console = logging.StreamHandler()
+    console.setLevel(logging.INFO)
     
-    # Console handler - only gets important messages
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.WARNING)
-    console_handler.setFormatter(logging.Formatter('%(levelname)s: %(message)s'))
-    
-    # Add filter to capture Pixy2 debug messages
+    # Add the Pixy2 debug filter to the console handler
     class Pixy2DebugFilter(logging.Filter):
         def filter(self, record):
-            return "Debug:" not in record.msg and "Pixy2" not in record.msg
-
-    # Add filter to console handler only
-    console_handler.addFilter(Pixy2DebugFilter())
-    root.addHandler(console_handler)
+            # Filter out Pixy2 debug messages that match specific patterns
+            msg = record.getMessage()
+            return not (
+                msg.startswith("pixy.") or 
+                "pixy_wrapper_" in msg or
+                "pixy.command" in msg or
+                "pixy.m_link.send" in msg
+            )
+            
+    console.addFilter(Pixy2DebugFilter())
     
-    # Configure other loggers to be quiet
-    for name in ['pixy', 'opencv', 'PIL', 'OpenCV']:
-        logger = logging.getLogger(name)
-        logger.setLevel(logging.WARNING)
-        logger.propagate = False
+    # Add console handler to root logger
+    logging.getLogger('').addHandler(console)
     
     # Create terminal handler class
     class TerminalHandler:
@@ -1324,6 +1557,8 @@ def setup_logging():
             self.status_line = ""
             self.interface_shown = False
             self._suppress_output = False
+            self.last_preview_frame = None
+            self.preview_mode = "normal"
             
         def suppress_output(self, suppress=True):
             """Temporarily suppress output"""
@@ -1348,7 +1583,7 @@ def setup_logging():
                     "\r  w/s : Tilt up/down", 
                     "\r  c   : Center servos",
                     "\r  r   : Toggle recording",
-                    "\r  p   : Toggle preview",
+                    "\r  p   : Toggle preview (normal > terminal > off)",
                     "\r  q   : Quit",
                     "\r",
                     "\rStatus:"
@@ -1373,12 +1608,112 @@ def setup_logging():
                     print(f'\033[s\033[F\r\033[K{message}\033[u', end='', flush=True)
                 else:
                     print('\r' + message, flush=True)
+                    
+        def set_preview_mode(self, mode):
+            """Set the current preview mode: 'normal', 'terminal', or 'off'"""
+            self.preview_mode = mode
+            # Mark interface as needing refresh when changing modes
+            self.interface_shown = False
+            
+        def render_preview(self, frame, status_lines):
+            """Render preview in terminal without clearing the entire screen"""
+            if not self._suppress_output:
+                # Store the current frame
+                if frame is not None:
+                    self.last_preview_frame = frame.copy()
+                
+                # Only proceed if we're in terminal preview mode and have a frame
+                if self.preview_mode == "terminal" and frame is not None:
+                    # Convert frame to RGB and resize for terminal display
+                    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    resized_frame = cv2.resize(rgb_frame, (60, 30))  # Smaller size for better performance
+                    
+                    # Convert to ANSI escape codes using climage with optimized settings
+                    output = climage.convert_array(resized_frame, is_unicode=False, is_8color=True, 
+                                                  is_256color=False, is_truecolor=False)
+                    
+                    # Split the output into lines
+                    output_lines = output.split('\n')
+                    
+                    # Save cursor position
+                    print('\033[s', end='', flush=True)
+                    
+                    # Display the preview box without clearing everything
+                    # Move cursor below the interface
+                    print('\n\n', end='', flush=True)
+                    
+                    # Calculate number of lines to display
+                    max_lines = max(len(output_lines), len(status_lines))
+                    
+                    for i in range(max_lines):
+                        line = ""
+                        # Add image line if available
+                        if i < len(output_lines):
+                            line += output_lines[i]
+                        else:
+                            # Add padding to align with image width
+                            line += " " * 60
+                        
+                        # Add status line if available
+                        if i < len(status_lines):
+                            # Add some spacing between image and status
+                            line += "    " + status_lines[i]
+                        
+                        print(line, flush=True)
+                    
+                    # Restore cursor position
+                    print('\033[u', end='', flush=True)
+                
+                elif self.preview_mode in ["normal", "off"] and self.last_preview_frame is not None:
+                    # If not in terminal preview mode but we have a stored frame, show a grayscale version
+                    if self.last_preview_frame is not None:
+                        # Convert to grayscale to indicate inactivity
+                        gray_frame = cv2.cvtColor(self.last_preview_frame, cv2.COLOR_BGR2GRAY)
+                        rgb_gray = cv2.cvtColor(gray_frame, cv2.COLOR_GRAY2RGB)
+                        resized_frame = cv2.resize(rgb_gray, (60, 30))
+                        
+                        # Convert with lower quality for performance
+                        output = climage.convert_array(resized_frame, is_unicode=False, is_8color=True, 
+                                                      is_256color=False, is_truecolor=False)
+                        
+                        # Split the output into lines
+                        output_lines = output.split('\n')
+                        
+                        # Save cursor position
+                        print('\033[s', end='', flush=True)
+                        
+                        # Move cursor below the interface
+                        print('\n\n', end='', flush=True)
+                        
+                        max_lines = max(len(output_lines), len(status_lines))
+                        
+                        for i in range(max_lines):
+                            line = ""
+                            # Add image line if available
+                            if i < len(output_lines):
+                                line += output_lines[i]
+                            else:
+                                line += " " * 60
+                            
+                            # Add status line with inactive indicator
+                            if i < len(status_lines):
+                                if i == 0:
+                                    line += "    " + status_lines[i] + " [INACTIVE]"
+                                else:
+                                    line += "    " + status_lines[i]
+                            
+                            print(line, flush=True)
+                        
+                        # Restore cursor position
+                        print('\033[u', end='', flush=True)
     
     # Write initial summary placeholder
     with open(log_file, 'w') as f:
         f.write("### LOG SUMMARY WILL BE INSERTED HERE ###\n\n")
     
-    return log_file, TerminalHandler()
+    # Use factory function to create terminal handler with CONFIG setting
+    use_rich_ui = CONFIG.get('terminal', {}).get('use_rich_ui', False)
+    return log_file, create_terminal_handler(use_rich_ui)
 
 def finalize_logging(log_file):
     """Insert summary at the start of the log file"""
@@ -1706,6 +2041,16 @@ def handle_key_event(key, pan_controller, tilt_controller, terminal=None, is_new
     global key_states, movement_state, VELOCITY_SCALE
     current_time = time.time()
     
+    # Handle quality level control
+    if key == ord('l') and is_new_press and terminal:  # Use 'l' for quality instead of 'q' (already used for quit)
+        # Cycle quality (low -> medium -> high -> low)
+        quality_levels = ["low", "medium", "high"]
+        current = terminal.quality_level if hasattr(terminal, 'quality_level') else "medium"
+        next_index = (quality_levels.index(current) + 1) % len(quality_levels)
+        terminal.quality_level = quality_levels[next_index]
+        terminal.show_message(f"Quality set to: {terminal.quality_level}")
+        return pan_controller.target_position, tilt_controller.target_position
+    
     # Add diagnostic test mode
     if key in [ord('t'), ord('T')]:
         if terminal:
@@ -2025,9 +2370,30 @@ def ensure_audio_permissions():
         return False
 
 def main():
+    """Main entry point for the video servo system"""
+    # Initialize default settings
+    global CONFIG, LOGGING_SET_UP, VELOCITY_SCALE
+    # Default initialization of fps 
+    fps = 0.0
+    
+    # Initialize variables that need to be available in the finally block
+    terminal = None
+    log_file = None
+    fd = None
+    old_settings = None
+    out = None
+    audio_recorder = None
+    audio_path = None
+    video_path = None
+    frames_processed = 0
+    start_time = time.time()
+    
     try:
         # Setup logging and get terminal handler
         log_file, terminal = setup_logging()
+        
+        # Store whether we're using Rich UI for later reference
+        using_rich_ui = hasattr(terminal, 'live') and terminal.live is not None
         
         # Explicitly check for audio permissions BEFORE any Pixy2 initialization
         # This ensures the permission dialog can appear if needed
@@ -2140,7 +2506,7 @@ def main():
         print("  ]   : Increase velocity scale")
         print("\nVideo:")
         print("  r   : Toggle recording (video + audio)")
-        print("  p   : Toggle preview")
+        print("  p   : Toggle preview (normal > terminal [low performance] > off)")
         print("  q   : Quit")
 
         # Initialize terminal for non-blocking input
@@ -2188,74 +2554,131 @@ def main():
             audio_sync_thread.daemon = True
             audio_sync_thread.start()
         
-        while True:
-            # Handle terminal input
-            char = getch_non_blocking()
-            if char:
-                key = ord(char.lower())
-                if key == ord('q'):  # quit
-                    break
-                elif key == ord('r'):  # toggle recording
-                    recording = not recording
-                    if recording:
-                        # Generate matching timestamps for video and audio
-                        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                        video_path = os.path.join(ensure_output_dir(), f'video_servo_{timestamp}.mp4')
-                        out = cv2.VideoWriter(video_path, 
-                                           cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
-                                           CONFIG['video']['fps'], 
-                                           (FRAME_WIDTH, FRAME_HEIGHT))
-                        
-                        # Reset the timestamp generator when starting a new recording
-                        timestamp_generator.reset()
-                        sync_handler.clear()
-                        
-                        # Start audio recording if available
-                        if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
-                            audio_path = os.path.join(ensure_output_dir(), f'audio_servo_{timestamp}.wav')
-                            audio_recorder.start_recording(audio_path)
-                            print(f"Started recording to: {video_path} with audio: {os.path.basename(audio_path)}")
-                        else:
-                            print(f"Started recording to: {video_path}")
+        # Helper function to handle key presses
+        def handle_key_press(key):
+            nonlocal recording, audio_path, video_path, out, timestamp_generator, sync_handler
+            nonlocal target_pan, target_tilt, previously_pressed_keys
+            
+            if key == ord('q'):
+                return False  # Signal to break out of main loop
+            elif key == ord('r'):
+                recording = not recording
+                if recording:
+                    # Generate matching timestamps for video and audio
+                    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                    video_path = os.path.join(ensure_output_dir(), f'video_servo_{timestamp}.mp4')
+                    out = cv2.VideoWriter(video_path, 
+                                       cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
+                                       CONFIG['video']['fps'], 
+                                       (FRAME_WIDTH, FRAME_HEIGHT))
+                    
+                    # Reset the timestamp generator when starting a new recording
+                    timestamp_generator.reset()
+                    sync_handler.clear()
+                    
+                    # Start audio recording if available
+                    if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
+                        audio_path = os.path.join(ensure_output_dir(), f'audio_servo_{timestamp}.wav')
+                        audio_recorder.start_recording(audio_path)
+                        print(f"Started recording to: {video_path} with audio: {os.path.basename(audio_path)}")
                     else:
-                        out.release()
-                        
-                        # Stop audio recording if available
-                        if audio_recorder and audio_recorder.is_recording:
-                            audio_recorder.stop_recording()
-                            # Verify audio file was created and check its size
-                            if audio_path and os.path.exists(audio_path):
-                                audio_size = os.path.getsize(audio_path)
-                                print(f"Audio file created: {os.path.basename(audio_path)} ({audio_size} bytes)")
-                                
-                                # Combine audio and video if both were recorded
-                                combined_path = combine_audio_video(video_path, audio_path)
-                                if combined_path:
-                                    print(f"Created combined video with audio: {os.path.basename(combined_path)}")
-                                    # Keep or clean up original files based on debug setting
-                                    if CONFIG.get('debug', {}).get('keep_audio_files', False):
-                                        print(f"Kept original audio file for debugging: {os.path.basename(audio_path)}")
-                                    else:
-                                        # Clean up original files
-                                        try:
-                                            os.remove(audio_path)
-                                            os.remove(video_path)
-                                        except Exception as e:
-                                            print(f"Warning: Could not clean up original files: {str(e)}")
-                            else:
-                                print(f"WARNING: Audio file not found after recording: {os.path.basename(audio_path) if audio_path else 'unknown'}")
-                        
-                        print(f"Stopped recording: {video_path}")
-                elif key == ord('p'):  # toggle preview
-                    CONFIG['video']['show_preview'] = not CONFIG['video']['show_preview']
-                    if not CONFIG['video']['show_preview']:
-                        cv2.destroyAllWindows()
+                        print(f"Started recording to: {video_path}")
                 else:
+                    out.release()
+                    
+                    # Stop audio recording if available
+                    if audio_recorder and audio_recorder.is_recording:
+                        audio_recorder.stop_recording()
+                        # Verify audio file was created and check its size
+                        if audio_path and os.path.exists(audio_path):
+                            audio_size = os.path.getsize(audio_path)
+                            print(f"Audio file created: {os.path.basename(audio_path)} ({audio_size} bytes)")
+                            
+                            # Combine audio and video if both were recorded
+                            combined_path = combine_audio_video(video_path, audio_path)
+                            if combined_path:
+                                print(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                                # Keep or clean up original files based on debug setting
+                                if CONFIG.get('debug', {}).get('keep_audio_files', False):
+                                    print(f"Kept original audio file for debugging: {os.path.basename(audio_path)}")
+                                else:
+                                    # Clean up original files
+                                    try:
+                                        os.remove(audio_path)
+                                        os.remove(video_path)
+                                    except Exception as e:
+                                        print(f"Warning: Could not clean up original files: {str(e)}")
+                        else:
+                            print(f"WARNING: Audio file not found after recording: {os.path.basename(audio_path) if audio_path else 'unknown'}")
+                    
+                    print(f"Stopped recording: {video_path}")
+            elif key == ord('p'):
+                # Toggle display mode (normal -> terminal -> off -> normal)
+                modes = ["normal", "terminal", "off"]
+                current_mode = CONFIG['video']['show_preview']
+                
+                # Find current mode in the list and get the next one
+                try:
+                    current_idx = modes.index(current_mode)
+                    next_idx = (current_idx + 1) % len(modes)
+                    next_mode = modes[next_idx]
+                except ValueError:
+                    # If current mode is not in the list, default to first mode
+                    next_mode = modes[0]
+                    
+                # Update config with next mode
+                CONFIG['video']['show_preview'] = next_mode
+                
+                # Update terminal preview mode
+                terminal.set_preview_mode(next_mode)
+                
+                # For Rich UI, we need to force re-rendering for proper update
+                if hasattr(terminal, 'live') and terminal.live is not None:
+                    # Ensure clean transition when changing modes
+                    if next_mode == "terminal":
+                        # Force immediate refresh when entering terminal mode
+                        if hasattr(terminal, 'last_terminal_update'):
+                            terminal.last_terminal_update = 0
+                    elif next_mode == "off":
+                        # Use Rich Panel if available
+                        if RICH_AVAILABLE:
+                            try:
+                                terminal.layout["preview"].update(Panel("Preview disabled", title="Preview", padding=(0, 2)))
+                            except Exception as e:
+                                logging.warning(f"Error updating Rich preview: {e}")
+            else:
+                # Only handle keys that we have explicit bindings for
+                if key in [ord('a'), ord('A'), ord('d'), ord('D'), 
+                          ord('w'), ord('W'), ord('s'), ord('S'), 
+                          ord('c'), ord('C'), ord('t'), ord('T'),
+                          ord('['), ord(']'), ord('1'), ord('2'), ord('3'), ord('4')]:
                     # Only treat as initial press if key wasn't pressed before
                     is_new_press = key not in previously_pressed_keys
                     previously_pressed_keys.add(key)
                     # Handle pan/tilt commands
                     target_pan, target_tilt = handle_key_event(key, pan_controller, tilt_controller, terminal, is_new_press)
+                elif CONFIG['debug'].get('pid_debug', False):
+                    # Log unhandled keys if debug is enabled
+                    try:
+                        key_chr = chr(key)
+                        logging.debug(f"Unhandled key in handle_key_press: '{key_chr}' (code: {key})")
+                    except (ValueError, TypeError):
+                        logging.debug(f"Invalid key code in handle_key_press: {key}")
+            
+            return True  # Continue main loop
+
+        while True:
+            # Handle terminal input
+            char = getch_non_blocking()
+            if char:
+                try:
+                    key = ord(char.lower())
+                    if not handle_key_press(key):
+                        break  # Exit if handle_key_press returns False (quit)
+                except (ValueError, TypeError) as e:
+                    # Handle invalid key codes
+                    if CONFIG['debug'].get('pid_debug', False):
+                        logging.debug(f"Ignoring invalid key in main loop: {str(e)}")
 
             # Check for key releases by comparing with previous state
             current_keys = set()
@@ -2268,17 +2691,23 @@ def main():
             # Handle key releases
             released_keys = previously_pressed_keys - current_keys
             for key in released_keys:
-                if chr(key) in key_states:
-                    # Fully reset the key state
-                    key_states[chr(key)] = {
-                        'pressed': False,
-                        'press_start': 0,
-                        'velocity': 0.0,
-                        'target_velocity': 0.0
-                    }
-                    if CONFIG['debug'].get('pid_debug', False):
-                        hold_duration = time.time() - key_states[chr(key)]['press_start']
-                        logging.debug(f"Key '{chr(key)}' released after {hold_duration:.3f}s - State fully reset")
+                # Check if the key is valid when converted to char and exists in key_states
+                try:
+                    key_chr = chr(key)
+                    if key_chr in key_states:
+                        # Fully reset the key state
+                        key_states[key_chr] = {
+                            'pressed': False,
+                            'press_start': 0,
+                            'velocity': 0.0,
+                            'target_velocity': 0.0
+                        }
+                        if CONFIG['debug'].get('pid_debug', False):
+                            hold_duration = time.time() - key_states[key_chr]['press_start']
+                            logging.debug(f"Key '{key_chr}' released after {hold_duration:.3f}s - State fully reset")
+                except (ValueError, TypeError):
+                    # This handles cases where chr(key) would raise an exception
+                    logging.debug(f"Ignoring invalid key code: {key}")
             
             # Clear previously_pressed_keys if no keys are currently pressed
             if not current_keys:
@@ -2318,75 +2747,109 @@ def main():
                             cv2.putText(frame, sync_text, (10, FRAME_HEIGHT - 10), 
                                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
                 
-                if CONFIG['video']['show_preview']:
-                    # Convert frame to RGB and resize for terminal display
-                    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                    resized_frame = cv2.resize(rgb_frame, (80, 45))  # Adjust size for terminal
-                    # Convert to ANSI escape codes using climage
-                    output = climage.convert_array(resized_frame)
-                    print(output)
-                    # Handle terminal input
-                    if is_data():
+                # Handle different preview modes
+                if CONFIG['video']['show_preview'] == "normal":
+                    # Display in OpenCV window
+                    cv2.imshow('Pixy2 Raw Frame', frame)
+                    # Handle OpenCV window input
+                    key = cv2.waitKey(1) & 0xFF
+                    if key != 255:  # Key was pressed
+                        if not handle_key_press(key):
+                            break  # Exit if handle_key_press returns False (quit)
+                    
+                    # Make sure terminal interface is shown initially
+                    if not terminal.interface_shown:
+                        terminal.show_interface(log_file)
+                        
+                    # Update status lines but no need for preview
+                    try:
+                        fps_value = f"{fps:.1f}"
+                    except (NameError, UnboundLocalError):
+                        fps_value = "N/A"
+                        
+                    status = f"Pan: {int(current_pan):<4} | Tilt: {int(current_tilt):<4} | " + \
+                            f"Preset: {CONFIG['movement_presets']['current']} | " + \
+                            f"FPS: {fps_value}"
+                    
+                    if recording:
+                        status += f" | RECORDING: {os.path.basename(video_path)}"
+                        
+                    terminal.update_status(status)
+                elif CONFIG['video']['show_preview'] == "terminal":
+                    # Only process terminal display at a lower frequency to reduce CPU usage
+                    current_time = time.time()
+                    terminal_update_interval = CONFIG.get('video', {}).get('terminal_update_interval', 0.2)  # Default 5 FPS for terminal mode
+                    
+                    # Only update the terminal display at the specified interval
+                    if not hasattr(terminal, 'last_terminal_update') or (current_time - terminal.last_terminal_update) >= terminal_update_interval:
+                        # Make sure interface is shown
+                        if not terminal.interface_shown:
+                            terminal.show_interface(log_file)
+                        
+                        # Build status info to display next to preview image
+                        try:
+                            fps_value = f"{fps:.1f}"
+                        except (NameError, UnboundLocalError):
+                            fps_value = "N/A"
+                            
+                        status_lines = [
+                            f"Pan: {int(current_pan)} | Tilt: {int(current_tilt)}",
+                            f"Preset: {CONFIG['movement_presets']['current']}",
+                            f"Velocity Scale: {VELOCITY_SCALE:.2f}",
+                            f"FPS: {fps_value}",
+                        ]
+                        
+                        if recording:
+                            status_lines.append(f"RECORDING: {os.path.basename(video_path)}")
+                            
+                        # Use the terminal's render_preview method
+                        terminal.render_preview(frame, status_lines)
+                        
+                        # Only update last_terminal_update if using standard handler
+                        # (Rich handler handles this internally)
+                        if not using_rich_ui:
+                            terminal.last_terminal_update = current_time
+                else:  # Off mode - still maintain the interface and render inactive preview if needed
+                    # Build status info for potential inactive preview display
+                    try:
+                        fps_value = f"{fps:.1f}"
+                    except (NameError, UnboundLocalError):
+                        fps_value = "N/A"
+                        
+                    status_lines = [
+                        f"Pan: {int(current_pan)} | Tilt: {int(current_tilt)}",
+                        f"Preset: {CONFIG['movement_presets']['current']}",
+                        f"Velocity Scale: {VELOCITY_SCALE:.2f}",
+                        f"FPS: {fps_value}",
+                    ]
+                    
+                    if recording:
+                        status_lines.append(f"RECORDING: {os.path.basename(video_path)}")
+                    
+                    # Render inactive preview
+                    current_time = time.time()
+                    terminal_update_interval = CONFIG.get('video', {}).get('terminal_update_interval', 0.2)
+                    
+                    # Update at a lower frequency to reduce CPU usage
+                    if not hasattr(terminal, 'last_terminal_update') or (current_time - terminal.last_terminal_update) >= terminal_update_interval:
+                        # Make sure interface is shown
+                        if not terminal.interface_shown:
+                            terminal.show_interface(log_file)
+                            
+                        terminal.render_preview(frame, status_lines)
+                        terminal.last_terminal_update = current_time
+                
+                # Handle terminal input regardless of preview mode
+                if CONFIG['video']['show_preview'] in ["terminal", "off"] and is_data():
+                    try:
                         key = ord(getch_non_blocking())
-                        if key == ord('q'):
-                            break
-                        elif key == ord('r'):
-                            recording = not recording
-                            if recording:
-                                # Generate matching timestamps for video and audio
-                                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                                video_path = os.path.join(ensure_output_dir(), f'video_servo_{timestamp}.mp4')
-                                out = cv2.VideoWriter(video_path, 
-                                                   cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
-                                                   CONFIG['video']['fps'], 
-                                                   (FRAME_WIDTH, FRAME_HEIGHT))
-                                
-                                # Reset the timestamp generator when starting a new recording
-                                timestamp_generator.reset()
-                                sync_handler.clear()
-                                
-                                # Start audio recording if available
-                                if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
-                                    audio_path = os.path.join(ensure_output_dir(), f'audio_servo_{timestamp}.wav')
-                                    audio_recorder.start_recording(audio_path)
-                                    print(f"Started recording to: {video_path} with audio: {os.path.basename(audio_path)}")
-                                else:
-                                    print(f"Started recording to: {video_path}")
-                            else:
-                                out.release()
-                                
-                                # Stop audio recording if available
-                                if audio_recorder and audio_recorder.is_recording:
-                                    audio_recorder.stop_recording()
-                                    # Verify audio file was created and check its size
-                                    if audio_path and os.path.exists(audio_path):
-                                        audio_size = os.path.getsize(audio_path)
-                                        print(f"Audio file created: {os.path.basename(audio_path)} ({audio_size} bytes)")
-                                        
-                                        # Combine audio and video if both were recorded
-                                        combined_path = combine_audio_video(video_path, audio_path)
-                                        if combined_path:
-                                            print(f"Created combined video with audio: {os.path.basename(combined_path)}")
-                                            # Keep or clean up original files based on debug setting
-                                            if CONFIG.get('debug', {}).get('keep_audio_files', False):
-                                                print(f"Kept original audio file for debugging: {os.path.basename(audio_path)}")
-                                            else:
-                                                # Clean up original files
-                                                try:
-                                                    os.remove(audio_path)
-                                                    os.remove(video_path)
-                                                except Exception as e:
-                                                    print(f"Warning: Could not clean up original files: {str(e)}")
-                                    else:
-                                        print(f"WARNING: Audio file not found after recording: {os.path.basename(audio_path) if audio_path else 'unknown'}")
-                                
-                                print(f"Stopped recording: {video_path}")
-                        elif key == ord('p'):
-                            CONFIG['video']['show_preview'] = False
-                            cv2.destroyAllWindows()
-                        else:
-                            # Handle pan/tilt commands
-                            target_pan, target_tilt = handle_key_event(key, pan_controller, tilt_controller, terminal)
+                        if not handle_key_press(key):
+                            break  # Exit if handle_key_press returns False (quit)
+                    except (ValueError, TypeError) as e:
+                        # Handle invalid key codes
+                        if CONFIG['debug'].get('pid_debug', False):
+                            logging.debug(f"Ignoring invalid key in terminal mode: {str(e)}")
+
                 frames_processed += 1
 
             # Update movement at fixed interval
@@ -2418,14 +2881,21 @@ def main():
                     status = f"[{('REC' if recording else 'PAUSE'):4s}] "
                     status += f"Pan: {int(current_pan):4d} Tilt: {int(current_tilt):4d} Speed: {VELOCITY_SCALE:.1f}x"
                     if CONFIG['debug']['show_fps']:
-                        status += f" FPS: {fps:5.1f}"
+                        try:
+                            status += f" FPS: {fps:5.1f}"
+                        except (NameError, UnboundLocalError):
+                            status += " FPS: N/A  "
                     if recording:
                         status += f"  →  {os.path.basename(video_path)}"
                     terminal.update_status(status)
                     
                     # Log detailed status to file only
+                    try:
+                        fps_str = f"{fps:.2f}"
+                    except (NameError, UnboundLocalError):
+                        fps_str = "N/A"
                     logging.debug(f"Status - Pan: {current_pan:.2f}, Tilt: {current_tilt:.2f}, "
-                                f"FPS: {fps:.2f}, Recording: {recording}")
+                                f"FPS: {fps_str}, Recording: {recording}")
                     
                 except Exception as e:
                     logging.error(f"Error updating servos: {str(e)}")
@@ -2437,17 +2907,27 @@ def main():
             time.sleep(0.001)
 
     except KeyboardInterrupt:
-        terminal.show_message("Exiting...")
+        if terminal:
+            terminal.show_message("Exiting...")
     except Exception as e:
         import traceback
         error_details = traceback.format_exc()
         logging.error(f"Error occurred: {str(e)}\nTraceback:\n{error_details}")
-        terminal.show_message("Error occurred. Check log file for details.")
+        if terminal:
+            try:
+                terminal.show_message("Error occurred. Check log file for details.")
+            except Exception:
+                print("Error occurred. Check log file for details.")
 
     finally:
         # Cleanup
-        restore_terminal(fd, old_settings)
-        if 'out' in locals():
+        if fd is not None and old_settings is not None:
+            try:
+                restore_terminal(fd, old_settings)
+            except Exception as e:
+                print(f"Error restoring terminal: {str(e)}")
+                
+        if 'out' in locals() and out:
             out.release()
         cv2.destroyAllWindows()
 
@@ -2501,8 +2981,12 @@ def main():
             except Exception as e:
                 logging.error(f"Error during Pixy2 cleanup: {str(e)}")
 
-        # Restore terminal
-        restore_terminal(fd, old_settings)
+        # Restore terminal (second attempt in case the first failed)
+        if fd is not None and old_settings is not None:
+            try:
+                restore_terminal(fd, old_settings)
+            except Exception:
+                pass
         
         # Print final status with a small delay to let any pending output finish
         time.sleep(0.1)  # Short delay
@@ -2515,7 +2999,10 @@ def main():
         print("\nFinal Status:")
         print(f"Duration: {elapsed_time:.1f} seconds")
         print(f"Frames Processed: {frames_processed}")
-        print(f"Average FPS: {fps:.1f}")
+        try:
+            print(f"Average FPS: {fps:.1f}")
+        except (NameError, UnboundLocalError):
+            print("Average FPS: N/A")
         if recording:
             print(f"Last Recording: {video_path}")
         print("\nSession completed. Check log file for detailed statistics.")
