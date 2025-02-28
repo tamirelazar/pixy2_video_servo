@@ -26,6 +26,9 @@ import platform
 import atexit
 import threading
 
+# Import audio recorder module
+from audio_recorder import AudioRecorder, combine_audio_video, select_audio_device
+
 """
 Movement System Architecture
 ==========================
@@ -1356,6 +1359,12 @@ def get_video_path():
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     return os.path.join(output_dir, f'video_servo_{timestamp}.mp4')
 
+def get_audio_path():
+    """Generate timestamped audio filename"""
+    output_dir = ensure_output_dir()
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    return os.path.join(output_dir, f'audio_servo_{timestamp}.wav')
+
 def calculate_velocity(current_velocity, target_velocity, dt):
     """
     Calculate new velocity with improved smoothing logic and better sustained movement.
@@ -1963,6 +1972,28 @@ def main():
         video_path = get_video_path()
         out = cv2.VideoWriter(video_path, fourcc, CONFIG['video']['fps'], (FRAME_WIDTH, FRAME_HEIGHT))
 
+        # Initialize audio recorder if enabled in config
+        audio_recorder = None
+        audio_path = None
+        if CONFIG.get('audio', {}).get('enabled', False):
+            try:
+                # Prompt for device selection only during first run
+                if CONFIG['audio'].get('device_index') is None:
+                    device_index = select_audio_device(CONFIG)
+                    CONFIG['audio']['device_index'] = device_index
+                
+                audio_recorder = AudioRecorder(CONFIG)
+                audio_path = get_audio_path()
+                
+                # Start audio recording here
+                if recording and audio_recorder:
+                    audio_recorder.start_recording(audio_path)
+                
+                print(f"Audio recording initialized successfully")
+            except Exception as e:
+                print(f"Failed to initialize audio recording: {str(e)}")
+                audio_recorder = None
+
         # Allocate raw frame buffer
         try:
             frame_buffer = pixy.RawFrame(FRAME_WIDTH * FRAME_HEIGHT)
@@ -2009,7 +2040,7 @@ def main():
         print("  [   : Decrease velocity scale")
         print("  ]   : Increase velocity scale")
         print("\nVideo:")
-        print("  r   : Toggle recording")
+        print("  r   : Toggle recording (video + audio)")
         print("  p   : Toggle preview")
         print("  q   : Quit")
 
@@ -2042,9 +2073,26 @@ def main():
                                            cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
                                            CONFIG['video']['fps'], 
                                            (FRAME_WIDTH, FRAME_HEIGHT))
-                        print(f"Started recording to: {video_path}")
+                        
+                        # Start audio recording if available
+                        if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
+                            audio_path = get_audio_path()
+                            audio_recorder.start_recording(audio_path)
+                            print(f"Started recording to: {video_path} with audio")
+                        else:
+                            print(f"Started recording to: {video_path}")
                     else:
                         out.release()
+                        
+                        # Stop audio recording if available
+                        if audio_recorder and audio_recorder.is_recording:
+                            audio_recorder.stop_recording()
+                            # Combine audio and video if both were recorded
+                            if audio_path and os.path.exists(audio_path):
+                                combined_path = combine_audio_video(video_path, audio_path)
+                                if combined_path:
+                                    print(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                        
                         print(f"Stopped recording: {video_path}")
                 elif key == ord('p'):  # toggle preview
                     CONFIG['video']['show_preview'] = not CONFIG['video']['show_preview']
@@ -2117,9 +2165,26 @@ def main():
                                                    cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
                                                    CONFIG['video']['fps'], 
                                                    (FRAME_WIDTH, FRAME_HEIGHT))
-                                print(f"Started recording to: {video_path}")
+                                
+                                # Start audio recording if available
+                                if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
+                                    audio_path = get_audio_path()
+                                    audio_recorder.start_recording(audio_path)
+                                    print(f"Started recording to: {video_path} with audio")
+                                else:
+                                    print(f"Started recording to: {video_path}")
                             else:
                                 out.release()
+                                
+                                # Stop audio recording if available
+                                if audio_recorder and audio_recorder.is_recording:
+                                    audio_recorder.stop_recording()
+                                    # Combine audio and video if both were recorded
+                                    if audio_path and os.path.exists(audio_path):
+                                        combined_path = combine_audio_video(video_path, audio_path)
+                                        if combined_path:
+                                            print(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                                
                                 print(f"Stopped recording: {video_path}")
                         elif key == ord('p'):
                             CONFIG['video']['show_preview'] = False
@@ -2185,10 +2250,25 @@ def main():
         terminal.show_message("Error occurred. Check log file for details.")
 
     finally:
-        # First, cleanup video resources
+        # Cleanup
+        restore_terminal(fd, old_settings)
         if 'out' in locals():
             out.release()
         cv2.destroyAllWindows()
+
+        # Clean up audio recording if available
+        if 'audio_recorder' in locals() and audio_recorder:
+            try:
+                if audio_recorder.is_recording:
+                    audio_recorder.stop_recording()
+                    # Combine audio and video if both were recorded
+                    if audio_path and os.path.exists(audio_path) and video_path and os.path.exists(video_path):
+                        combined_path = combine_audio_video(video_path, audio_path)
+                        if combined_path:
+                            print(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                audio_recorder.cleanup()
+            except Exception as e:
+                print(f"Error during audio cleanup: {str(e)}")
 
         # Calculate final statistics
         elapsed_time = time.time() - start_time

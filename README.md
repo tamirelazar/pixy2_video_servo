@@ -1,6 +1,6 @@
 # Video Servo
 
-A Python-based video servo control system for the Pixy2 camera, enabling automated pan/tilt tracking functionality.
+A Python-based video servo control system for the Pixy2 camera, enabling automated pan/tilt tracking functionality with audio recording capabilities.
 
 ## Prerequisites
 
@@ -8,18 +8,29 @@ Before building and running the video servo system, ensure you have the followin
 
 ### macOS
 ```bash
-brew install swig libusb
+brew install swig libusb portaudio ffmpeg
 ```
 
 ### Ubuntu/Debian
 ```bash
 sudo apt-get update
-sudo apt-get install -y swig libusb-1.0-0-dev python3-dev
+sudo apt-get install -y swig libusb-1.0-0-dev python3-dev portaudio19-dev ffmpeg
 ```
 
 Alternatively, you can use the provided installation script:
 ```bash
 ./install_prerequisites.sh
+```
+
+### Python Dependencies
+Install the required Python packages using either:
+```bash
+# From the root directory
+pip3 install -r requirements.txt
+
+# Or from the python_demos directory
+cd src/python_demos
+pip3 install -r requirements.txt
 ```
 
 ## Building
@@ -62,6 +73,50 @@ cd src/python_demos
 python3 video_servo.py
 ```
 
+### Controls
+- Movement: 
+  - `a/d`: Pan left/right
+  - `w/s`: Tilt up/down
+  - `c`: Center servos
+
+- Presets:
+  - `1`: Smooth (slower, precise)
+  - `2`: Responsive (quick)
+  - `3`: Precise (balanced speed)
+  - `4`: Balanced (default)
+
+- Speed Control:
+  - `[`: Decrease velocity scale
+  - `]`: Increase velocity scale
+
+- Video/Audio:
+  - `r`: Toggle recording (video + audio)
+  - `p`: Toggle preview
+  - `q`: Quit
+
+### Audio Recording
+The system now supports audio recording alongside video capture. When enabled in the `config.json` file, audio will be recorded from your selected microphone whenever video recording is active. The recordings are automatically combined using FFmpeg after recording stops.
+
+To configure audio settings, modify the `audio` section in `src/config.json`:
+```json
+"audio": {
+    "enabled": true,       // Set to false to disable audio recording
+    "sample_rate": 44100,  // Audio sample rate in Hz
+    "channels": 1,         // Number of audio channels (1 for mono, 2 for stereo)
+    "format": "paInt16",   // Audio format (paInt16, paInt24, paInt32, paFloat32)
+    "chunk_size": 1024,    // Audio buffer chunk size
+    "device_index": null   // Specify a device index or null for default
+}
+```
+
+On first run with audio enabled, you'll be prompted to select an audio input device from available microphones.
+
+### Output Files
+Recordings are saved to the `src/output` directory with the following naming convention:
+- Video: `video_servo_YYYYMMDD_HHMMSS.mp4`
+- Audio: `audio_servo_YYYYMMDD_HHMMSS.wav`
+- Combined: `video_servo_YYYYMMDD_HHMMSS_combined.mp4`
+
 ## Project Structure
 
 ```
@@ -70,10 +125,14 @@ python3 video_servo.py
 │   ├── arduino/            # Arduino library headers
 │   ├── common/            # Common utility files
 │   ├── libpixyusb2/      # Core USB communication library
+│   ├── audio_recorder.py  # Audio recording functionality
+│   ├── config.json        # Configuration settings
+│   ├── video_servo_interface.py # Main interface program
 │   └── python_demos/     # Python interface and examples
 │       ├── setup.py      # Build script for Python module
 │       ├── pixy.i        # SWIG interface file
 │       ├── pixy_python_interface.cpp  # Python/C++ interface
+│       ├── requirements.txt # Python dependencies
 │       └── video_servo.py # Main program
 ├── install_prerequisites.sh
 └── README.md

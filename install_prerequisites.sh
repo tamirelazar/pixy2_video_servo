@@ -32,7 +32,7 @@ case $OS in
 
         # Install dependencies using Homebrew
         echo "Installing dependencies using Homebrew..."
-        brew install swig libusb
+        brew install swig libusb portaudio ffmpeg
         ;;
     
     "ubuntu"|"debian")
@@ -42,7 +42,7 @@ case $OS in
 
         # Install dependencies
         echo "Installing dependencies..."
-        sudo apt-get install -y swig libusb-1.0-0-dev python3-dev
+        sudo apt-get install -y swig libusb-1.0-0-dev python3-dev portaudio19-dev ffmpeg
         ;;
     
     *)
@@ -51,6 +51,8 @@ case $OS in
         echo "- SWIG"
         echo "- libusb-1.0"
         echo "- Python development headers"
+        echo "- PortAudio"
+        echo "- FFmpeg"
         exit 1
         ;;
 esac
@@ -81,6 +83,28 @@ if [ "$OS" = "ubuntu" ] || [ "$OS" = "debian" ]; then
     else
         echo "✗ Python development headers installation failed"
     fi
+fi
+
+# Check PortAudio
+if [ "$OS" = "macos" ] && pkg-config --exists portaudio-2.0; then
+    echo "✓ PortAudio installed successfully"
+    pkg-config --modversion portaudio-2.0
+elif [ "$OS" = "ubuntu" ] || [ "$OS" = "debian" ]; then
+    if dpkg -l | grep -q "portaudio19-dev"; then
+        echo "✓ PortAudio installed successfully"
+    else
+        echo "✗ PortAudio installation failed"
+    fi
+else
+    echo "✗ PortAudio installation could not be verified"
+fi
+
+# Check FFmpeg
+if command_exists ffmpeg; then
+    echo "✓ FFmpeg installed successfully"
+    ffmpeg -version | head -n 1
+else
+    echo "✗ FFmpeg installation failed or ffmpeg not found"
 fi
 
 echo -e "\nPrerequisites installation completed!" 
