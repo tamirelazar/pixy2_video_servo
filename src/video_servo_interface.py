@@ -390,7 +390,7 @@ def suppress_stdout_stderr():
 
 def load_config():
     """Load configuration from file or create default"""
-    config_path = os.path.join(os.path.dirname(__file__), 'python_demos', 'config.json')
+    config_path = os.path.join(os.path.dirname(__file__), 'config.json')
     
     def deep_merge(source, destination):
         """Deep merge two dictionaries, ensuring all keys are preserved"""
@@ -1345,7 +1345,7 @@ def finalize_logging(log_file):
 
 def ensure_output_dir():
     """Ensure output directory exists"""
-    output_dir = os.path.join(os.path.dirname(__file__), 'python_demos', 'output')
+    output_dir = os.path.join(os.path.dirname(__file__), 'output')
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
     return output_dir
