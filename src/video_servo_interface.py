@@ -2319,10 +2319,14 @@ def main():
                                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
                 
                 if CONFIG['video']['show_preview']:
-                    cv2.imshow('Pixy2 Raw Frame', frame)
-                    # Handle OpenCV window input
-                    key = cv2.waitKey(1) & 0xFF
-                    if key != 255:  # Key was pressed
+                    # Convert frame to RGB and resize for terminal display
+                    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    resized_frame = cv2.resize(rgb_frame, (80, 45))  # Adjust size for terminal
+                    # Display using timg
+                    timg.Renderer().draw(resized_frame)
+                    # Handle terminal input
+                    if is_data():
+                        key = ord(getch_non_blocking())
                         if key == ord('q'):
                             break
                         elif key == ord('r'):
