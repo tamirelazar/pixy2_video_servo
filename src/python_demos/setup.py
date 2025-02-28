@@ -22,7 +22,8 @@ sources = [
 include_dirs = [
     libpixyusb2_inc,
     common_inc,
-    '/usr/local/include/libusb-1.0'
+    '/usr/local/include/libusb-1.0',
+    os.path.join(root_dir, 'src')  # Add this to help with relative includes
 ]
 
 # Library directories
@@ -34,7 +35,7 @@ pixy_module = Extension('_pixy',
                        include_dirs=include_dirs,
                        library_dirs=library_dirs,
                        libraries=['usb-1.0'],
-                       extra_compile_args=['-g', '-O0', '-fPIC'],
+                       extra_compile_args=['-g', '-O0', '-fPIC', '-DDEBUG'],  # Added DEBUG flag
                        language='c++')
 
 # Setup configuration

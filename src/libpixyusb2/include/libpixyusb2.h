@@ -17,7 +17,7 @@
 #define _LIBPIXYUSB2_H
 
 #include <stdio.h>
-#include "../../../common/inc/chirp.hpp"
+#include "../../common/inc/chirp.hpp"
 
 #define RBUF_LEN      0x200
 
