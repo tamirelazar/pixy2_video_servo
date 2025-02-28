@@ -176,13 +176,14 @@ This project is derived from the Pixy2 library. All original Pixy2 code retains 
 
 The system now includes robust audio-video synchronization to ensure that recorded media stays properly aligned. This resolves issues where the audio track might be out of sync with the video.
 
-### Key Features
+Key features:
 
 - **Timestamp-Based Synchronization**: Each audio and video frame is precisely timestamped at capture time
 - **Real-time Synchronized Access**: External applications can access perfectly synchronized audio and video streams
 - **Drift Monitoring**: The system continuously monitors audio-video drift with visual indicators
 - **Enhanced FFmpeg Processing**: Improved audio-video combination that uses timestamp metadata
 - **Configurable Parameters**: Fine-tune synchronization behavior through config.json
+- **Adaptive Time Stretching**: Automatically stretches the shorter media file (audio or video) to match the duration of the longer one, ensuring perfect synchronization
 
 ### Configuration
 
@@ -192,12 +193,11 @@ Configure synchronization in the `config.json` file:
 "sync": {
   "buffer_size": 30,           // Number of frames to keep in sync buffer
   "enabled": true,             // Enable/disable synchronization
-  "max_drift_warning_ms": 50,  // Threshold for warning about drift (ms)
-  "max_drift_error_ms": 100    // Threshold for error-level drift (ms)
+  "max_drift_warning_ms": 50,  // Threshold for warning on sync drift
+  "max_drift_error_ms": 100,   // Threshold for error on sync drift
+  "stretch_threshold_ms": 100  // Minimum time difference (ms) required to trigger time stretching
 }
 ```
-
-### Debug Options
 
 Enable sync debugging in the `config.json` file:
 
@@ -219,8 +219,22 @@ sync_quality, frame, audio_data, timestamp = get_synchronized_media()
 
 # sync_quality: Dictionary with stats about sync quality (avg_drift, max_drift)
 # frame: The synchronized video frame (numpy array)
-# audio_data: Raw audio data (bytes)
-# timestamp: Timestamp in milliseconds
+# audio_data: The synchronized audio data (bytes)
+# timestamp: Current timestamp (milliseconds)
 ```
 
-See `test_sync.py` for a complete example of a program that accesses synchronized media streams. 
+See `test_sync.py` for a complete example of a program that accesses synchronized media streams.
+
+### Testing Synchronization
+
+You can test the audio-video synchronization with the included test script:
+
+```bash
+python3 src/test_sync_fix.py
+```
+
+This script demonstrates the time-stretching algorithm by:
+1. Finding the latest recorded audio and video files
+2. Analyzing their durations and determining which file needs to be stretched
+3. Creating a synchronized output file with perfect audio-video alignment
+4. Providing options to play and verify the synchronized output 

@@ -10,7 +10,17 @@ import numpy as np
 from contextlib import contextmanager
 import subprocess
 import sys
+import json
 from media_sync import MediaTimestampGenerator
+
+# Load configuration
+CONFIG_PATH = os.path.join(os.path.dirname(__file__), 'config.json')
+try:
+    with open(CONFIG_PATH, 'r') as f:
+        CONFIG = json.load(f)
+except Exception as e:
+    print(f"Error loading config file: {str(e)}")
+    CONFIG = {}
 
 # Configure logging
 logger = logging.getLogger("audio_recorder")
@@ -397,8 +407,70 @@ def combine_audio_video(video_path, audio_path, output_path=None):
                 logger.error("Failed to load metadata file: %s", str(e))
                 use_metadata = False
         
+        # First, get duration of both audio and video files
+        def get_duration(file_path):
+            cmd = [
+                'ffprobe', 
+                '-v', 'error', 
+                '-show_entries', 'format=duration', 
+                '-of', 'json', 
+                file_path
+            ]
+            result = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True
+            )
+            if result.returncode != 0:
+                logger.error("Could not determine duration: %s", result.stderr)
+                return None
+            try:
+                import json
+                duration = json.loads(result.stdout)['format']['duration']
+                return float(duration)
+            except (json.JSONDecodeError, KeyError, ValueError) as e:
+                logger.error("Error parsing duration: %s", str(e))
+                return None
+                
+        video_duration = get_duration(video_path)
+        audio_duration = get_duration(audio_path)
+        
+        if video_duration is None or audio_duration is None:
+            logger.warning("Could not determine media durations, using basic synchronization")
+        else:
+            logger.info("Media durations: video=%.3f sec, audio=%.3f sec", 
+                      video_duration, audio_duration)
+        
         # Prepare ffmpeg command with enhanced synchronization options
-        cmd = []
+        cmd = ['ffmpeg']
+        
+        # Determine which file needs to be stretched
+        video_filter = None
+        audio_filter = None
+        
+        if video_duration is not None and audio_duration is not None:
+            # Get stretch threshold from config, default to 100ms
+            stretch_threshold_sec = CONFIG.get('sync', {}).get('stretch_threshold_ms', 100) / 1000.0
+            
+            # Only apply stretching if there's a significant difference
+            duration_diff = abs(video_duration - audio_duration)
+            if duration_diff > stretch_threshold_sec:  # More than the threshold difference
+                logger.info("Adjusting media durations (difference: %.3f sec)", duration_diff)
+                
+                if video_duration < audio_duration:
+                    # Video is shorter, need to stretch video
+                    stretch_ratio = audio_duration / video_duration
+                    logger.info("Stretching video by factor %.4f", stretch_ratio)
+                    video_filter = f"setpts={stretch_ratio}*PTS"
+                elif audio_duration < video_duration:
+                    # Audio is shorter, need to stretch audio
+                    stretch_ratio = video_duration / audio_duration
+                    logger.info("Stretching audio by factor %.4f", stretch_ratio)
+                    audio_filter = f"atempo={1/stretch_ratio}"
+            else:
+                logger.debug("No stretching needed, duration difference (%.3f sec) is below threshold (%.3f sec)",
+                           duration_diff, stretch_threshold_sec)
         
         # Add synchronization options based on metadata availability
         if use_metadata and offset_ms > 0:
@@ -408,7 +480,6 @@ def combine_audio_video(video_path, audio_path, output_path=None):
             
             # Apply offset to input - must come BEFORE the input it applies to
             cmd.extend([
-                'ffmpeg',
                 '-i', video_path,
                 '-itsoffset', f'{offset_sec}',  # Apply offset to the next input (audio)
                 '-i', audio_path,
@@ -416,26 +487,44 @@ def combine_audio_video(video_path, audio_path, output_path=None):
         else:
             # No special timing parameters needed
             cmd.extend([
-                'ffmpeg',
                 '-i', video_path,
                 '-i', audio_path,
             ])
         
-        # Add codec parameters (applies to both cases)
+        # Add filter complex if needed
+        filter_complex = []
+        map_options = ['-map', '0:v', '-map', '1:a']  # Default mapping
+        
+        if video_filter:
+            filter_complex.append(f"[0:v]{video_filter}[vout]")
+            map_options = ['-map', '[vout]', '-map', '1:a']  # Update mapping to use filtered output
+        
+        if audio_filter:
+            filter_complex.append(f"[1:a]{audio_filter}[aout]")
+            if video_filter:
+                map_options = ['-map', '[vout]', '-map', '[aout]']
+            else:
+                map_options = ['-map', '0:v', '-map', '[aout]']
+        
+        if filter_complex:
+            cmd.extend(['-filter_complex', ';'.join(filter_complex)])
+        
+        # Add mapping options
+        cmd.extend(map_options)
+        
+        # Add codec parameters
         cmd.extend([
-            '-c:v', 'copy',     # Copy video codec to avoid re-encoding
+            '-c:v', 'libx264',  # Use video encoding to handle potential filter
             '-c:a', 'aac',      # Use AAC for audio
             '-strict', 'experimental',
-            '-map', '0:v',      # Map video from the first input
-            '-map', '1:a',      # Map audio from the second input
             '-shortest',        # End when shortest input ends
         ])
         
         # Add additional synchronization parameters
         if use_metadata:
             cmd.extend([
-                '-vsync', '2',              # Passthrough video with sync inserts if needed
-                '-async', '1000'            # Audio sync tolerance in samples
+                '-vsync', '2',     # Passthrough video with sync inserts if needed
+                '-async', '1000'   # Audio sync tolerance in samples
             ])
         
         # Add output file path and overwrite flag

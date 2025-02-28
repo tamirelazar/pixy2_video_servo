@@ -200,6 +200,7 @@
         "buffer_size": 30,
         "enabled": true,
         "max_drift_warning_ms": 50,
-        "max_drift_error_ms": 100
+        "max_drift_error_ms": 100,
+        "stretch_threshold_ms": 100
     }
 }
