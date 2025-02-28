@@ -16,7 +16,7 @@ import time
 import select
 import numpy as np
 import cv2
-import timg
+from timg import TerminalImage
 from datetime import datetime
 import logging
 import json
@@ -2323,7 +2323,7 @@ def main():
                     rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                     resized_frame = cv2.resize(rgb_frame, (80, 45))  # Adjust size for terminal
                     # Display using timg
-                    timg.TerminalImage(resized_frame).draw()
+                    TerminalImage(resized_frame).draw()
                     # Handle terminal input
                     if is_data():
                         key = ord(getch_non_blocking())
