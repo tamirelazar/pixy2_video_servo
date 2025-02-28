@@ -40,14 +40,8 @@ void set_debug(bool enable);
 extern int get_raw_frame_width();
 extern int get_raw_frame_height();
 
-// Debug control - declare as C function
-#ifdef __cplusplus
-extern "C" {
-#endif
+// Debug control - expose directly at module level
 extern void set_debug(bool enable);
-#ifdef __cplusplus
-}
-#endif
 
 %inline %{
 extern int init();
