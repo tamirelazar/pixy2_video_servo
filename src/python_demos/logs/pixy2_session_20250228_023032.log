@@ -1,0 +1,1588 @@
+=== SERVO PERFORMANCE SUMMARY ===
+
+Performance Metrics:
+1. Frame Rate: 13.3 FPS
+   Target: 30 FPS
+   Status: WARNING
+   Low FPS (13.3). Target is 30+ FPS.
+
+2. Response Time: 79.4ms average
+   Target: 16ms
+   Status: WARNING
+   High average delay (79.4ms). Target is <16ms.
+
+3. Movement Quality
+   Total Movements: 0
+   Status: OK
+
+
+Configuration:
+  Pan Gain: 200
+  Tilt Gain: 240
+  Max Speed: 50
+  Current Preset: balanced
+
+=== END SUMMARY ===
+
+### LOG SUMMARY WILL BE INSERTED HERE ###
+
+2025-02-28 02:30:33,191 - INFO - Motion Profile initialized - enabled: True, duration: 0.100s, accel: 1000.0, smoothing: 0.85
+2025-02-28 02:30:33,191 - WARNING - Integral control disabled due to zero gain
+2025-02-28 02:30:33,191 - INFO - Motion Profile initialized - enabled: True, duration: 0.100s, accel: 1000.0, smoothing: 0.85
+2025-02-28 02:30:33,192 - WARNING - Integral control disabled due to zero gain
+2025-02-28 02:30:33,498 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 3.28, Recording: True
+2025-02-28 02:30:33,563 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0656
+2025-02-28 02:30:33,563 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0657
+2025-02-28 02:30:33,564 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 5.40, Recording: True
+2025-02-28 02:30:33,630 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0670
+2025-02-28 02:30:33,630 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0670
+2025-02-28 02:30:33,631 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 6.86, Recording: True
+2025-02-28 02:30:33,702 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0720
+2025-02-28 02:30:33,702 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0721
+2025-02-28 02:30:33,703 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 7.85, Recording: True
+2025-02-28 02:30:33,758 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0558
+2025-02-28 02:30:33,758 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0559
+2025-02-28 02:30:33,759 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 8.85, Recording: True
+2025-02-28 02:30:33,838 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0801
+2025-02-28 02:30:33,838 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0800
+2025-02-28 02:30:33,839 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 9.30, Recording: True
+2025-02-28 02:30:33,892 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0537
+2025-02-28 02:30:33,892 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0537
+2025-02-28 02:30:33,892 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 10.02, Recording: True
+2025-02-28 02:30:33,958 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0663
+2025-02-28 02:30:33,958 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0663
+2025-02-28 02:30:33,959 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 10.45, Recording: True
+2025-02-28 02:30:34,025 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0666
+2025-02-28 02:30:34,025 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0666
+2025-02-28 02:30:34,026 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 10.82, Recording: True
+2025-02-28 02:30:34,092 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0671
+2025-02-28 02:30:34,092 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0671
+2025-02-28 02:30:34,093 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 11.12, Recording: True
+2025-02-28 02:30:34,158 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0666
+2025-02-28 02:30:34,158 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0665
+2025-02-28 02:30:34,159 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 11.39, Recording: True
+2025-02-28 02:30:34,225 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0666
+2025-02-28 02:30:34,225 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0667
+2025-02-28 02:30:34,226 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 11.63, Recording: True
+2025-02-28 02:30:34,292 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0670
+2025-02-28 02:30:34,292 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0669
+2025-02-28 02:30:34,293 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 11.83, Recording: True
+2025-02-28 02:30:34,361 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0687
+2025-02-28 02:30:34,361 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0689
+2025-02-28 02:30:34,362 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 11.99, Recording: True
+2025-02-28 02:30:34,426 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0656
+2025-02-28 02:30:34,427 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0657
+2025-02-28 02:30:34,428 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 12.16, Recording: True
+2025-02-28 02:30:34,495 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0693
+2025-02-28 02:30:34,496 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0692
+2025-02-28 02:30:34,497 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 12.28, Recording: True
+2025-02-28 02:30:34,563 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0673
+2025-02-28 02:30:34,563 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0677
+2025-02-28 02:30:34,565 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 12.41, Recording: True
+2025-02-28 02:30:34,629 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0659
+2025-02-28 02:30:34,629 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0657
+2025-02-28 02:30:34,631 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 12.54, Recording: True
+2025-02-28 02:30:34,697 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0683
+2025-02-28 02:30:34,698 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0683
+2025-02-28 02:30:34,700 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 12.63, Recording: True
+2025-02-28 02:30:34,764 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0670
+2025-02-28 02:30:34,765 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0671
+2025-02-28 02:30:34,767 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 12.73, Recording: True
+2025-02-28 02:30:34,830 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0654
+2025-02-28 02:30:34,830 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0654
+2025-02-28 02:30:34,832 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 12.83, Recording: True
+2025-02-28 02:30:34,897 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0676
+2025-02-28 02:30:34,898 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0677
+2025-02-28 02:30:34,899 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 12.91, Recording: True
+2025-02-28 02:30:34,961 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0641
+2025-02-28 02:30:34,961 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0638
+2025-02-28 02:30:34,963 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 13.01, Recording: True
+2025-02-28 02:30:35,029 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0678
+2025-02-28 02:30:35,029 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0678
+2025-02-28 02:30:35,031 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 13.07, Recording: True
+2025-02-28 02:30:35,097 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0676
+2025-02-28 02:30:35,097 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0678
+2025-02-28 02:30:35,099 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 13.13, Recording: True
+2025-02-28 02:30:35,162 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0654
+2025-02-28 02:30:35,162 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0654
+2025-02-28 02:30:35,164 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 13.20, Recording: True
+2025-02-28 02:30:35,229 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0673
+2025-02-28 02:30:35,230 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0673
+2025-02-28 02:30:35,231 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 13.26, Recording: True
+2025-02-28 02:30:35,294 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0649
+2025-02-28 02:30:35,294 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0648
+2025-02-28 02:30:35,296 - DEBUG - Status - Pan: 500.00, Tilt: 500.00, FPS: 13.32, Recording: True
+2025-02-28 02:30:35,376 - DEBUG - Key 'd' held:
+  Time: 1740720635.376
+  Target velocity: 50.0
+  Previous state: {'pressed': False, 'press_start': 0, 'velocity': 0.0, 'target_velocity': 0.0}
+2025-02-28 02:30:35,376 - DEBUG - Key 'd' state updated:
+  Previous: {'pressed': False, 'press_start': 0, 'velocity': 0.0, 'target_velocity': 0.0}
+  Current: {'pressed': True, 'press_start': 1740720635.376194, 'velocity': 0.0, 'target_velocity': 50}
+2025-02-28 02:30:35,376 - DEBUG - Active keys summary:
+  Keys: ['d']
+  Pan velocities: [a: 0.0, d: 50.0]
+  Tilt velocities: [w: 0.0, s: 0.0]
+  Movement state: {'pan': {'velocity': 0.0, 'last_update': 1740720633.192173, 'last_position': 500.0, 'movement_phase': 'idle', 'phase_start_time': 0, 'initial_velocity': 0.0}, 'tilt': {'velocity': 0.0, 'last_update': 1740720633.1921742, 'last_position': 500.0, 'movement_phase': 'idle', 'phase_start_time': 0, 'initial_velocity': 0.0}}
+2025-02-28 02:30:35,376 - DEBUG - Movement phase transition:
+  idle → accelerating
+  Previous phase duration: 1740720635.377s
+  Velocity: 0.00
+  Target: 50.00
+2025-02-28 02:30:35,376 - DEBUG - Instant velocity start:
+  Target: 50.00
+  Initial velocity: 20.00
+  Easing factor: 1.000
+2025-02-28 02:30:35,376 - DEBUG - Movement state update:
+  Phase: accelerating (duration: 0.000s)
+  Position: 500.0 → 543.7 (Δ+43.7)
+  Velocity: 0.00 → 20.00
+  Target velocity: 50.00
+  dt: 2.1845
+2025-02-28 02:30:35,376 - DEBUG - Starting move: 500.0 → 543.7
+2025-02-28 02:30:35,376 - DEBUG - Starting profiled move: 500.0 → 543.7
+2025-02-28 02:30:35,377 - DEBUG - Direct target update: 500.0 → 500.0
+2025-02-28 02:30:35,377 - DEBUG - Velocity movement:
+  Pan: velocity=50.00, keys=[a:False, d:True]
+  Tilt: velocity=0.00, keys=[w:False, s:False]
+2025-02-28 02:30:35,377 - DEBUG - Velocity calculation:
+  Phase: accelerating
+  Current: 20.00 → Target: 50.00
+  Smoothing: factor=0.80, decay=0.99
+  Acceleration: scale=0.86, smoothed=0.10
+  Delta: desired=30.00, actual=0.10
+  Result: 20.10
+2025-02-28 02:30:35,377 - DEBUG - Direct target update: 543.7 → 543.7
+2025-02-28 02:30:35,377 - DEBUG - Direct target update: 500.0 → 500.0
+2025-02-28 02:30:35,377 - DEBUG - Velocity movement:
+  Pan: velocity=50.00, keys=[a:False, d:True]
+  Tilt: velocity=0.00, keys=[w:False, s:False]
+2025-02-28 02:30:35,377 - DEBUG - PID calculation:
+  Mode: continuous
+  Target: 543.7, Current: 500.0
+  Raw Error: 43.70, Working Error: 8.74
+  Movement Velocity: 0.00
+  P: 1.7070, I: 0.0000, D: -0.0000
+  Total: 1.7070, dt: 0.0829
+2025-02-28 02:30:35,377 - DEBUG - PID calculation:
+  Mode: continuous
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0827
+2025-02-28 02:30:35,378 - DEBUG - Status - Pan: 502.00, Tilt: 500.00, FPS: 13.28, Recording: True
+2025-02-28 02:30:35,427 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 543.7, Current: 501.7
+  Raw Error: 41.70, Working Error: 41.70
+  Movement Velocity: 0.00
+  P: 8.1445, I: 0.0000, D: -0.0000
+  Total: 8.1445, dt: 0.0495
+2025-02-28 02:30:35,427 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0496
+2025-02-28 02:30:35,428 - DEBUG - Status - Pan: 510.00, Tilt: 500.00, FPS: 13.43, Recording: True
+2025-02-28 02:30:35,492 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 543.7, Current: 509.9
+  Raw Error: 33.70, Working Error: 33.70
+  Movement Velocity: 0.00
+  P: 6.5820, I: 0.0000, D: -0.0000
+  Total: 6.5820, dt: 0.0657
+2025-02-28 02:30:35,492 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0657
+2025-02-28 02:30:35,493 - DEBUG - Status - Pan: 516.00, Tilt: 500.00, FPS: 13.48, Recording: True
+2025-02-28 02:30:35,559 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 543.7, Current: 516.4
+  Raw Error: 27.70, Working Error: 27.70
+  Movement Velocity: 0.00
+  P: 5.4102, I: 0.0000, D: -0.0000
+  Total: 5.4102, dt: 0.0665
+2025-02-28 02:30:35,559 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0664
+2025-02-28 02:30:35,560 - DEBUG - Status - Pan: 522.00, Tilt: 500.00, FPS: 13.53, Recording: True
+2025-02-28 02:30:35,628 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 543.7, Current: 521.8
+  Raw Error: 21.70, Working Error: 21.70
+  Movement Velocity: 0.00
+  P: 4.2383, I: 0.0000, D: -0.0000
+  Total: 4.2383, dt: 0.0696
+2025-02-28 02:30:35,629 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0696
+2025-02-28 02:30:35,630 - DEBUG - Status - Pan: 526.00, Tilt: 500.00, FPS: 13.55, Recording: True
+2025-02-28 02:30:35,694 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 543.7, Current: 526.1
+  Raw Error: 17.70, Working Error: 17.70
+  Movement Velocity: 0.00
+  P: 3.4570, I: 0.0000, D: -0.0000
+  Total: 3.4570, dt: 0.0658
+2025-02-28 02:30:35,694 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0657
+2025-02-28 02:30:35,695 - DEBUG - Status - Pan: 530.00, Tilt: 500.00, FPS: 13.59, Recording: True
+2025-02-28 02:30:35,761 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 543.7, Current: 529.5
+  Raw Error: 13.70, Working Error: 13.70
+  Movement Velocity: 0.00
+  P: 2.6758, I: 0.0000, D: -0.0000
+  Total: 2.6758, dt: 0.0670
+2025-02-28 02:30:35,761 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0671
+2025-02-28 02:30:35,763 - DEBUG - Status - Pan: 532.00, Tilt: 500.00, FPS: 13.63, Recording: True
+2025-02-28 02:30:35,836 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 543.7, Current: 532.2
+  Raw Error: 11.70, Working Error: 11.70
+  Movement Velocity: 0.00
+  P: 2.2852, I: 0.0000, D: -0.0000
+  Total: 2.2852, dt: 0.0751
+2025-02-28 02:30:35,836 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0749
+2025-02-28 02:30:35,839 - DEBUG - Status - Pan: 535.00, Tilt: 500.00, FPS: 13.62, Recording: True
+2025-02-28 02:30:35,892 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 543.7, Current: 534.5
+  Raw Error: 8.70, Working Error: 8.70
+  Movement Velocity: 0.00
+  P: 1.6992, I: 0.0000, D: -0.0000
+  Total: 1.6992, dt: 0.0560
+2025-02-28 02:30:35,892 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0561
+2025-02-28 02:30:35,893 - DEBUG - Status - Pan: 536.00, Tilt: 500.00, FPS: 13.71, Recording: True
+2025-02-28 02:30:35,949 - DEBUG - Key 'd' held:
+  Time: 1740720635.949
+  Target velocity: 50.0
+  Previous state: {'pressed': False, 'press_start': 0, 'velocity': 0.0, 'target_velocity': 0.0}
+2025-02-28 02:30:35,949 - DEBUG - Key 'd' state updated:
+  Previous: {'pressed': False, 'press_start': 0, 'velocity': 0.0, 'target_velocity': 0.0}
+  Current: {'pressed': True, 'press_start': 1740720635.949242, 'velocity': 0.0, 'target_velocity': 50}
+2025-02-28 02:30:35,949 - DEBUG - Active keys summary:
+  Keys: ['d']
+  Pan velocities: [a: 0.0, d: 50.0]
+  Tilt velocities: [w: 0.0, s: 0.0]
+  Movement state: {'pan': {'velocity': 20.09739501953125, 'last_update': 1740720635.3771799, 'last_position': 543.7000171200093, 'movement_phase': 'accelerating', 'phase_start_time': 1740720635.3766458, 'initial_velocity': 0.0}, 'tilt': {'velocity': 0.0, 'last_update': 1740720635.377334, 'last_position': 500.0, 'movement_phase': 'idle', 'phase_start_time': 0, 'initial_velocity': 0.0}}
+2025-02-28 02:30:35,949 - DEBUG - Velocity calculation:
+  Phase: accelerating
+  Current: 20.10 → Target: 50.00
+  Smoothing: factor=0.80, decay=0.00
+  Acceleration: scale=0.86, smoothed=105.07
+  Delta: desired=29.90, actual=29.90
+  Result: 50.00
+2025-02-28 02:30:35,949 - DEBUG - Movement state update:
+  Phase: accelerating (duration: 0.573s)
+  Position: 543.7 → 572.3 (Δ+28.6)
+  Velocity: 20.10 → 50.00
+  Target velocity: 50.00
+  dt: 0.5724
+2025-02-28 02:30:35,949 - DEBUG - Starting move: 536.2 → 572.3
+2025-02-28 02:30:35,949 - DEBUG - Starting profiled move: 536.2 → 572.3
+2025-02-28 02:30:35,949 - DEBUG - Direct target update: 500.0 → 500.0
+2025-02-28 02:30:35,949 - DEBUG - Velocity movement:
+  Pan: velocity=50.00, keys=[a:False, d:True]
+  Tilt: velocity=0.00, keys=[w:False, s:False]
+2025-02-28 02:30:35,949 - DEBUG - Movement phase transition:
+  accelerating → sustained
+  Previous phase duration: 0.573s
+  Velocity: 50.00
+  Target: 50.00
+2025-02-28 02:30:35,949 - DEBUG - Velocity calculation:
+  Phase: sustained
+  Current: 50.00 → Target: 50.00
+  Smoothing: factor=0.05, decay=1.00
+  Acceleration: scale=1.20, smoothed=0.07
+  Delta: desired=0.00, actual=0.00
+  Result: 50.00
+2025-02-28 02:30:35,950 - DEBUG - Direct target update: 572.3 → 572.3
+2025-02-28 02:30:35,950 - DEBUG - Direct target update: 500.0 → 500.0
+2025-02-28 02:30:35,950 - DEBUG - Velocity movement:
+  Pan: velocity=50.00, keys=[a:False, d:True]
+  Tilt: velocity=0.00, keys=[w:False, s:False]
+2025-02-28 02:30:35,950 - DEBUG - PID calculation:
+  Mode: continuous
+  Target: 572.3, Current: 536.2
+  Raw Error: 36.14, Working Error: 7.23
+  Movement Velocity: 0.00
+  P: 1.4116, I: 0.0000, D: -0.0000
+  Total: 1.4116, dt: 0.0575
+2025-02-28 02:30:35,950 - DEBUG - PID calculation:
+  Mode: continuous
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0573
+2025-02-28 02:30:35,951 - DEBUG - Status - Pan: 536.00, Tilt: 500.00, FPS: 13.78, Recording: True
+2025-02-28 02:30:35,992 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 536.2
+  Raw Error: 36.34, Working Error: 36.34
+  Movement Velocity: 0.00
+  P: 7.0969, I: 0.0000, D: -0.0000
+  Total: 7.0969, dt: 0.0424
+2025-02-28 02:30:35,992 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0426
+2025-02-28 02:30:35,993 - DEBUG - Status - Pan: 543.00, Tilt: 500.00, FPS: 13.93, Recording: True
+2025-02-28 02:30:36,063 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 543.3
+  Raw Error: 29.34, Working Error: 29.34
+  Movement Velocity: 0.00
+  P: 5.7297, I: 0.0000, D: -0.0000
+  Total: 5.7297, dt: 0.0713
+2025-02-28 02:30:36,064 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0714
+2025-02-28 02:30:36,065 - DEBUG - Status - Pan: 549.00, Tilt: 500.00, FPS: 13.93, Recording: True
+2025-02-28 02:30:36,133 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 549.0
+  Raw Error: 23.34, Working Error: 23.34
+  Movement Velocity: 0.00
+  P: 4.5579, I: 0.0000, D: -0.0000
+  Total: 4.5579, dt: 0.0696
+2025-02-28 02:30:36,133 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0698
+2025-02-28 02:30:36,135 - DEBUG - Status - Pan: 554.00, Tilt: 500.00, FPS: 13.94, Recording: True
+2025-02-28 02:30:36,197 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 553.6
+  Raw Error: 18.34, Working Error: 18.34
+  Movement Velocity: 0.00
+  P: 3.5813, I: 0.0000, D: -0.0000
+  Total: 3.5813, dt: 0.0644
+2025-02-28 02:30:36,198 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0642
+2025-02-28 02:30:36,199 - DEBUG - Status - Pan: 557.00, Tilt: 500.00, FPS: 13.98, Recording: True
+2025-02-28 02:30:36,262 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 557.2
+  Raw Error: 15.34, Working Error: 15.34
+  Movement Velocity: 0.00
+  P: 2.9954, I: 0.0000, D: -0.0000
+  Total: 2.9954, dt: 0.0650
+2025-02-28 02:30:36,263 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0650
+2025-02-28 02:30:36,264 - DEBUG - Status - Pan: 560.00, Tilt: 500.00, FPS: 14.01, Recording: True
+2025-02-28 02:30:36,331 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 560.2
+  Raw Error: 12.34, Working Error: 12.34
+  Movement Velocity: 0.00
+  P: 2.4094, I: 0.0000, D: -0.0000
+  Total: 2.4094, dt: 0.0685
+2025-02-28 02:30:36,331 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0685
+2025-02-28 02:30:36,332 - DEBUG - Status - Pan: 563.00, Tilt: 500.00, FPS: 14.02, Recording: True
+2025-02-28 02:30:36,397 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 562.6
+  Raw Error: 9.34, Working Error: 9.34
+  Movement Velocity: 0.00
+  P: 1.8235, I: 0.0000, D: -0.0000
+  Total: 1.8235, dt: 0.0665
+2025-02-28 02:30:36,398 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0665
+2025-02-28 02:30:36,399 - DEBUG - Status - Pan: 564.00, Tilt: 500.00, FPS: 14.04, Recording: True
+2025-02-28 02:30:36,464 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 564.4
+  Raw Error: 8.34, Working Error: 8.34
+  Movement Velocity: 0.00
+  P: 1.6282, I: 0.0000, D: -0.0000
+  Total: 1.6282, dt: 0.0666
+2025-02-28 02:30:36,464 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0666
+2025-02-28 02:30:36,466 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.06, Recording: True
+2025-02-28 02:30:36,533 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0687
+2025-02-28 02:30:36,533 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0687
+2025-02-28 02:30:36,535 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.07, Recording: True
+2025-02-28 02:30:36,597 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0648
+2025-02-28 02:30:36,598 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0647
+2025-02-28 02:30:36,599 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.10, Recording: True
+2025-02-28 02:30:36,665 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0675
+2025-02-28 02:30:36,665 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0676
+2025-02-28 02:30:36,667 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.11, Recording: True
+2025-02-28 02:30:36,731 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0665
+2025-02-28 02:30:36,732 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0664
+2025-02-28 02:30:36,733 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.13, Recording: True
+2025-02-28 02:30:36,797 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0657
+2025-02-28 02:30:36,797 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0657
+2025-02-28 02:30:36,799 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.15, Recording: True
+2025-02-28 02:30:36,865 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0681
+2025-02-28 02:30:36,866 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0684
+2025-02-28 02:30:36,868 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.16, Recording: True
+2025-02-28 02:30:36,931 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0654
+2025-02-28 02:30:36,931 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0654
+2025-02-28 02:30:36,933 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.18, Recording: True
+2025-02-28 02:30:36,998 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0668
+2025-02-28 02:30:36,998 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0669
+2025-02-28 02:30:36,999 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.19, Recording: True
+2025-02-28 02:30:37,062 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0648
+2025-02-28 02:30:37,063 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0647
+2025-02-28 02:30:37,065 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.21, Recording: True
+2025-02-28 02:30:37,131 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0687
+2025-02-28 02:30:37,132 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0689
+2025-02-28 02:30:37,133 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.22, Recording: True
+2025-02-28 02:30:37,199 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0676
+2025-02-28 02:30:37,199 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0677
+2025-02-28 02:30:37,201 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.23, Recording: True
+2025-02-28 02:30:37,265 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0666
+2025-02-28 02:30:37,266 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0666
+2025-02-28 02:30:37,268 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.24, Recording: True
+2025-02-28 02:30:37,333 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0673
+2025-02-28 02:30:37,333 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0674
+2025-02-28 02:30:37,335 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.25, Recording: True
+2025-02-28 02:30:37,398 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0658
+2025-02-28 02:30:37,399 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0657
+2025-02-28 02:30:37,401 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.27, Recording: True
+2025-02-28 02:30:37,466 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0678
+2025-02-28 02:30:37,467 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0678
+2025-02-28 02:30:37,469 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.27, Recording: True
+2025-02-28 02:30:37,532 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0654
+2025-02-28 02:30:37,532 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0653
+2025-02-28 02:30:37,533 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.29, Recording: True
+2025-02-28 02:30:37,598 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0669
+2025-02-28 02:30:37,599 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0668
+2025-02-28 02:30:37,600 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.30, Recording: True
+2025-02-28 02:30:37,666 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0674
+2025-02-28 02:30:37,666 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0677
+2025-02-28 02:30:37,668 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.31, Recording: True
+2025-02-28 02:30:37,732 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0663
+2025-02-28 02:30:37,733 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0663
+2025-02-28 02:30:37,735 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.32, Recording: True
+2025-02-28 02:30:37,797 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0649
+2025-02-28 02:30:37,798 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0648
+2025-02-28 02:30:37,799 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.33, Recording: True
+2025-02-28 02:30:37,864 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0674
+2025-02-28 02:30:37,865 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0673
+2025-02-28 02:30:37,866 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.34, Recording: True
+2025-02-28 02:30:37,932 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0679
+2025-02-28 02:30:37,932 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0676
+2025-02-28 02:30:37,934 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.35, Recording: True
+2025-02-28 02:30:37,984 - DEBUG - Movement phase transition:
+  sustained → idle
+  Previous phase duration: 2.034s
+  Velocity: 0.00
+  Target: 0.00
+2025-02-28 02:30:37,984 - DEBUG - Direct target update: 572.3 → 572.3
+2025-02-28 02:30:37,984 - DEBUG - Direct target update: 500.0 → 500.0
+2025-02-28 02:30:37,984 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0518
+2025-02-28 02:30:37,984 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0516
+2025-02-28 02:30:37,985 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.40, Recording: True
+2025-02-28 02:30:38,028 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0440
+2025-02-28 02:30:38,028 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0441
+2025-02-28 02:30:38,029 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.48, Recording: True
+2025-02-28 02:30:38,100 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0719
+2025-02-28 02:30:38,100 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0722
+2025-02-28 02:30:38,102 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.47, Recording: True
+2025-02-28 02:30:38,165 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0645
+2025-02-28 02:30:38,165 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0645
+2025-02-28 02:30:38,166 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.48, Recording: True
+2025-02-28 02:30:38,232 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0670
+2025-02-28 02:30:38,232 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0670
+2025-02-28 02:30:38,234 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.49, Recording: True
+2025-02-28 02:30:38,298 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0669
+2025-02-28 02:30:38,299 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0672
+2025-02-28 02:30:38,301 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.49, Recording: True
+2025-02-28 02:30:38,366 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0678
+2025-02-28 02:30:38,367 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0673
+2025-02-28 02:30:38,368 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.50, Recording: True
+2025-02-28 02:30:38,431 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0645
+2025-02-28 02:30:38,431 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0644
+2025-02-28 02:30:38,432 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.51, Recording: True
+2025-02-28 02:30:38,496 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0656
+2025-02-28 02:30:38,496 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0655
+2025-02-28 02:30:38,497 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.52, Recording: True
+2025-02-28 02:30:38,562 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0656
+2025-02-28 02:30:38,562 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0656
+2025-02-28 02:30:38,563 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.53, Recording: True
+2025-02-28 02:30:38,630 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0679
+2025-02-28 02:30:38,630 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0680
+2025-02-28 02:30:38,631 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.53, Recording: True
+2025-02-28 02:30:38,697 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0669
+2025-02-28 02:30:38,697 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0669
+2025-02-28 02:30:38,698 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.54, Recording: True
+2025-02-28 02:30:38,764 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0670
+2025-02-28 02:30:38,764 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0669
+2025-02-28 02:30:38,765 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.54, Recording: True
+2025-02-28 02:30:38,830 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0660
+2025-02-28 02:30:38,830 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0660
+2025-02-28 02:30:38,831 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.55, Recording: True
+2025-02-28 02:30:38,897 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0677
+2025-02-28 02:30:38,897 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0676
+2025-02-28 02:30:38,898 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.55, Recording: True
+2025-02-28 02:30:38,962 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0644
+2025-02-28 02:30:38,962 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0643
+2025-02-28 02:30:38,962 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.56, Recording: True
+2025-02-28 02:30:39,030 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0686
+2025-02-28 02:30:39,030 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0687
+2025-02-28 02:30:39,032 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.56, Recording: True
+2025-02-28 02:30:39,100 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0702
+2025-02-28 02:30:39,101 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0704
+2025-02-28 02:30:39,102 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.56, Recording: True
+2025-02-28 02:30:39,168 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0674
+2025-02-28 02:30:39,169 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0677
+2025-02-28 02:30:39,171 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.56, Recording: True
+2025-02-28 02:30:39,234 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0666
+2025-02-28 02:30:39,235 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0661
+2025-02-28 02:30:39,236 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.57, Recording: True
+2025-02-28 02:30:39,301 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0664
+2025-02-28 02:30:39,301 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0665
+2025-02-28 02:30:39,303 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.57, Recording: True
+2025-02-28 02:30:39,367 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0658
+2025-02-28 02:30:39,367 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0658
+2025-02-28 02:30:39,368 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.58, Recording: True
+2025-02-28 02:30:39,432 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0653
+2025-02-28 02:30:39,432 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0652
+2025-02-28 02:30:39,434 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.59, Recording: True
+2025-02-28 02:30:39,497 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0651
+2025-02-28 02:30:39,497 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0650
+2025-02-28 02:30:39,498 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.59, Recording: True
+2025-02-28 02:30:39,567 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0697
+2025-02-28 02:30:39,567 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0699
+2025-02-28 02:30:39,569 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.59, Recording: True
+2025-02-28 02:30:39,634 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0671
+2025-02-28 02:30:39,634 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0673
+2025-02-28 02:30:39,636 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.59, Recording: True
+2025-02-28 02:30:39,700 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0661
+2025-02-28 02:30:39,700 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0657
+2025-02-28 02:30:39,702 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.60, Recording: True
+2025-02-28 02:30:39,767 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0669
+2025-02-28 02:30:39,767 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0668
+2025-02-28 02:30:39,768 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.60, Recording: True
+2025-02-28 02:30:39,834 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0673
+2025-02-28 02:30:39,834 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0675
+2025-02-28 02:30:39,836 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.61, Recording: True
+2025-02-28 02:30:39,901 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 572.3, Current: 566.0
+  Raw Error: 6.34, Working Error: 6.34
+  Movement Velocity: 0.00
+  P: 1.2375, I: 0.0000, D: -0.0000
+  Total: 1.2375, dt: 0.0675
+2025-02-28 02:30:39,902 - DEBUG - PID calculation:
+  Mode: transitional
+  Target: 500.0, Current: 500.0
+  Raw Error: 0.00, Working Error: 0.00
+  Movement Velocity: 0.00
+  P: 0.0000, I: 0.0000, D: -0.0000
+  Total: 0.0000, dt: 0.0675
+2025-02-28 02:30:39,904 - DEBUG - Status - Pan: 566.00, Tilt: 500.00, FPS: 14.61, Recording: True
