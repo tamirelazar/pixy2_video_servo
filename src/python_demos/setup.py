@@ -45,7 +45,7 @@ pixy_module = Extension('_pixy',
                        library_dirs=['/usr/local/lib'],
                        libraries=['usb-1.0'],
                        extra_compile_args=['-g', '-O0', '-fPIC', '-DDEBUG'],
-                       swig_opts=['-c++', '-py3'],  # Explicitly specify Python 3
+                       swig_opts=['-c++', '-py3', '-modern', '-builtin'],  # Updated SWIG options
                        language='c++')
 
 # Setup configuration
