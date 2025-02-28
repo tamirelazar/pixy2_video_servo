@@ -1,4 +1,4 @@
-%module(moduleimport="import _pixy") pixy
+%module pixy
 
 
 %include "stdint.i"
