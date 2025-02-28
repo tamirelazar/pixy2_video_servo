@@ -45,3 +45,7 @@ wheels/
 build/
 bin/
 obj/ 
+
+logs/
+output/
+python_demos/share/*
