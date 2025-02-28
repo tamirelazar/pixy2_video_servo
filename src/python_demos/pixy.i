@@ -12,6 +12,7 @@
 #include "Pixy2Line.h"
 #include "Pixy2CCC.h"
 #include "libpixyusb2.h"
+#include <libusb-1.0/libusb.h>
 
 // Add raw frame function declarations
 int get_raw_frame_width();
@@ -21,6 +22,7 @@ int get_raw_frame_height();
 extern "C" {
 #endif
 void set_debug(bool enable);
+void libusb_set_debug(libusb_context *ctx, int level);
 #ifdef __cplusplus
 }
 #endif
@@ -40,8 +42,9 @@ void set_debug(bool enable);
 extern int get_raw_frame_width();
 extern int get_raw_frame_height();
 
-// Debug control - expose directly at module level
+// Debug control functions
 extern void set_debug(bool enable);
+extern void libusb_set_debug(libusb_context *ctx, int level);
 
 %inline %{
 extern int init();
