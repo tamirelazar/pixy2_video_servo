@@ -2322,8 +2322,9 @@ def main():
                     # Convert frame to RGB and resize for terminal display
                     rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                     resized_frame = cv2.resize(rgb_frame, (80, 45))  # Adjust size for terminal
-                    # Display using timg
-                    print(climage.to_terminal(resized_frame))
+                    # Convert to ANSI escape codes using climage
+                    output = climage.convert_array(resized_frame)
+                    print(output)
                     # Handle terminal input
                     if is_data():
                         key = ord(getch_non_blocking())
