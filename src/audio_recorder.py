@@ -18,7 +18,7 @@ if not logger.handlers:
     formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
     handler.setFormatter(formatter)
     logger.addHandler(handler)
-    logger.setLevel(logging.DEBUG)
+    logger.setLevel(logging.INFO)
 
 class AudioRecorder:
     def __init__(self, config):
@@ -48,47 +48,60 @@ class AudioRecorder:
             'paFloat32': pyaudio.paFloat32
         }
         
-        config_format = self.config['audio']['format']
-        if config_format not in format_map:
-            logger.warning("Unsupported format '%s', defaulting to paInt16", config_format)
-            config_format = 'paInt16'
-            
-        self.format = format_map.get(config_format, pyaudio.paInt16)
-        self.sample_rate = self.config['audio']['sample_rate']
-        self.channels = self.config['audio']['channels']
-        self.chunk = self.config['audio']['chunk_size']
+        audio_config = self.config.get('audio', {})
+        
+        # Get configuration values with defaults
+        self.format = format_map.get(audio_config.get('format', 'paInt16'), pyaudio.paInt16)
+        self.sample_rate = audio_config.get('sample_rate', 44100)
+        self.channels = audio_config.get('channels', 1)
+        self.chunk = audio_config.get('chunk_size', 1024)
         
         logger.debug("Audio format set: format=%s, sample_rate=%d, channels=%d, chunk_size=%d", 
-                   config_format, self.sample_rate, self.channels, self.chunk)
+                  audio_config.get('format', 'paInt16'), 
+                  self.sample_rate, 
+                  self.channels, 
+                  self.chunk)
         
     def list_devices(self):
         """List available audio input devices"""
         logger.debug("Listing available audio input devices")
-        info = []
+        input_devices = []
+        
         try:
-            for i in range(self.audio.get_device_count()):
-                device_info = self.audio.get_device_info_by_index(i)
-                if device_info['maxInputChannels'] > 0:  # Only input devices
-                    logger.debug("Found input device %d: %s", i, device_info['name'])
-                    info.append({
-                        'index': i,
-                        'name': device_info['name'],
-                        'channels': device_info['maxInputChannels'],
-                        'sample_rate': device_info['defaultSampleRate']
-                    })
+            device_count = self.audio.get_device_count()
             
             # Get default input device
-            try:
-                default_input = self.audio.get_default_input_device_info()
-                logger.debug("Default input device: %d - %s", 
-                           default_input['index'], default_input['name'])
-            except Exception as e:
-                logger.warning("Could not determine default input device: %s", str(e))
-                
-            return info
+            default_input = self.audio.get_default_input_device_info()
+            default_device_index = default_input['index'] if default_input else None
+            
+            # List input devices
+            for i in range(device_count):
+                try:
+                    device_info = self.audio.get_device_info_by_index(i)
+                    if device_info['maxInputChannels'] > 0:  # This is an input device
+                        is_default = device_info['index'] == default_device_index
+                        input_devices.append({
+                            'index': device_info['index'],
+                            'name': device_info['name'],
+                            'channels': device_info['maxInputChannels'],
+                            'sample_rate': int(device_info['defaultSampleRate']),
+                            'is_default': is_default
+                        })
+                        logger.debug("Found input device %d: %s", 
+                                  device_info['index'], 
+                                  device_info['name'])
+                except Exception as e:
+                    logger.error("Error getting device info for index %d: %s", i, str(e))
+            
+            logger.debug("Default input device: %s - %s", 
+                      default_device_index,
+                      default_input['name'] if default_input else "None")
+                      
+            return input_devices, default_device_index
+            
         except Exception as e:
-            logger.error("Error listing audio devices: %s", str(e))
-            return []
+            logger.error("Failed to list audio devices: %s", str(e))
+            return [], None
         
     def start_recording(self, output_path):
         """Start audio recording in a separate thread"""
@@ -119,13 +132,13 @@ class AudioRecorder:
                 input_device_index=device_index,
                 frames_per_buffer=self.chunk
             )
-            logger.debug("Audio stream opened successfully")
+            logger.info("Audio stream opened successfully")
             
             # Start recording thread
             self.recording_thread = threading.Thread(target=self._record_audio)
             self.recording_thread.daemon = True
             self.recording_thread.start()
-            logger.debug("Recording thread started")
+            logger.info("Recording thread started")
             
             return True
         except Exception as e:
@@ -138,12 +151,25 @@ class AudioRecorder:
         logger.debug("Record audio thread started")
         error_count = 0
         max_errors = 5
+        frame_count = 0
+        last_log_time = time.time()
+        log_interval = 1.0  # Log every second
         
         while self.is_recording:
             try:
                 data = self.stream.read(self.chunk, exception_on_overflow=False)
                 self.frames.append(data)
+                frame_count += 1
                 error_count = 0  # Reset error count on successful read
+                
+                # Periodically log frame count
+                current_time = time.time()
+                if current_time - last_log_time >= log_interval:
+                    logger.debug("Recording progress: %d frames collected (%d bytes)", 
+                               frame_count, 
+                               sum(len(frame) for frame in self.frames))
+                    last_log_time = current_time
+                    
             except Exception as e:
                 error_count += 1
                 logger.error("Error recording audio [%d/%d]: %s", 
@@ -158,7 +184,9 @@ class AudioRecorder:
                 # Small delay before trying again
                 time.sleep(0.1)
                 
-        logger.debug("Record audio thread finished with %d frames", len(self.frames))
+        logger.debug("Record audio thread finished with %d frames (%d bytes)", 
+                   len(self.frames), 
+                   sum(len(frame) for frame in self.frames))
                 
     def stop_recording(self):
         """Stop recording and save audio file"""
@@ -206,6 +234,12 @@ class AudioRecorder:
         if not self.output_path:
             logger.error("No output path specified")
             return False
+        
+        # Debug information about the frames
+        total_frames = len(self.frames)
+        total_data_size = sum(len(frame) for frame in self.frames)
+        logger.info("Preparing to save %d audio frames (%d bytes total) to %s", 
+                   total_frames, total_data_size, self.output_path)
             
         try:
             # Create directory if it doesn't exist
@@ -220,7 +254,9 @@ class AudioRecorder:
                 wf.setnchannels(self.channels)
                 wf.setsampwidth(self.audio.get_sample_size(self.format))
                 wf.setframerate(self.sample_rate)
-                wf.writeframes(b''.join(self.frames))
+                data = b''.join(self.frames)
+                logger.debug("Writing %d bytes of audio data", len(data))
+                wf.writeframes(data)
                 
             # Verify file was created with non-zero size
             if os.path.exists(self.output_path):
@@ -228,6 +264,12 @@ class AudioRecorder:
                 logger.info("Audio saved to %s (%d bytes)", self.output_path, file_size)
                 if file_size < 100:
                     logger.warning("Audio file is suspiciously small (%d bytes)", file_size)
+                    # Sample some audio data for debugging
+                    if self.frames and len(self.frames) > 0:
+                        first_frame = self.frames[0]
+                        logger.debug("First frame size: %d bytes, starts with: %s", 
+                                     len(first_frame), 
+                                     str(first_frame[:20]) if len(first_frame) >= 20 else str(first_frame))
                 return True
             else:
                 logger.error("Audio file was not created")
@@ -349,76 +391,76 @@ def combine_audio_video(video_path, audio_path, output_path=None):
 
 
 def select_audio_device(config):
-    """Helper function to list and select audio devices"""
+    """Display available audio devices and let user select one"""
     logger.info("Running audio device selection")
     try:
         temp_recorder = AudioRecorder(config)
-        devices = temp_recorder.list_devices()
+        devices, default_device_index = temp_recorder.list_devices()
         
         if not devices:
             logger.warning("No audio input devices found")
-            print("No audio input devices found")
             return None
             
         print("\nAvailable audio input devices:")
         for i, device in enumerate(devices):
-            print(f"{i+1}. {device['name']} - {device['channels']} channels, {int(device['sample_rate'])} Hz")
+            print(f"{i+1}. {device['name']} - {device['channels']} channels, {device['sample_rate']} Hz")
             
         choice = input("\nSelect device number (or Enter for default): ")
-        if choice.strip():
+        
+        if choice:
             try:
-                index = int(choice) - 1
-                if 0 <= index < len(devices):
-                    device_index = devices[index]['index']
-                    logger.info("Selected audio device: %d - %s", 
-                              device_index, devices[index]['name'])
-                    print(f"Selected: {devices[index]['name']}")
-                    return device_index
+                choice_idx = int(choice) - 1  # Convert to zero-based index
+                if 0 <= choice_idx < len(devices):
+                    selected_index = devices[choice_idx]['index']
+                    logger.info("Selected audio device: %s - %s", selected_index, devices[choice_idx]['name'])
+                    print(f"Selected: {devices[choice_idx]['name']}")
+                    return selected_index
                 else:
-                    logger.warning("Invalid device selection: %s", choice)
+                    logger.warning("Invalid selection, using default device")
                     print("Invalid selection, using default device")
             except ValueError:
-                logger.warning("Invalid input: %s", choice)
+                logger.warning("Invalid input, using default device")
                 print("Invalid input, using default device")
-                
+        
+        # Use default device
         logger.info("Using default audio input device")
         print("Using default audio input device")
-        return None
+        return default_device_index
     except Exception as e:
         logger.error("Error selecting audio device: %s", str(e))
-        print(f"Error selecting audio device: {str(e)}")
         return None
 
 
-# Simple test function if this file is run directly
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.DEBUG)
+def test_audio_recording():
+    """
+    Test audio recording functionality.
+    This function runs a series of tests to verify that audio recording works correctly.
+    """
+    print("\nAudio Recorder Test")
+    print("==================\n")
     
-    # Default config
     test_config = {
-        "audio": {
-            "enabled": True,
-            "sample_rate": 44100,
-            "channels": 1,
-            "format": "paInt16",
-            "chunk_size": 1024,
-            "output_format": "wav",
-            "device_index": None
+        'audio': {
+            'enabled': True,
+            'sample_rate': 44100,
+            'channels': 1,
+            'format': 'paInt16',
+            'chunk_size': 1024,
+            'output_format': 'wav',
+            'device_index': None
         }
     }
     
-    print("=== Audio Recorder Test ===")
-    
-    # Step 1: List devices
+    # Step 1: List audio devices
     print("\nStep 1: Listing audio devices...")
     temp_recorder = AudioRecorder(test_config)
-    devices = temp_recorder.list_devices()
+    devices, default_device_index = temp_recorder.list_devices()
     temp_recorder.cleanup()
     
     if not devices:
-        print("No audio input devices found!")
-        sys.exit(1)
-        
+        print("No audio input devices found. Test failed.")
+        return False
+
     # Step 2: Select a device
     print("\nStep 2: Select an audio device")
     device_index = select_audio_device(test_config)
@@ -451,4 +493,11 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"\nERROR: Recording failed: {str(e)}")
         import traceback
-        traceback.print_exc() 
+        traceback.print_exc()
+
+
+# Simple test function if this file is run directly
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.DEBUG)
+    
+    test_audio_recording() 

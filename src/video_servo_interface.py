@@ -87,18 +87,9 @@ This architecture ensures:
 - Configurable behavior for different use cases
 """
 
-# Permanently redirect stderr to /dev/null
-stderr_dev_null = open(os.devnull, 'w')
-os.dup2(stderr_dev_null.fileno(), sys.stderr.fileno())
-
-# Register cleanup to prevent file descriptor leaks
-def cleanup_stderr():
-    stderr_dev_null.close()
-atexit.register(cleanup_stderr)
-
-# Immediately suppress system messages on macOS
+# Set environment variables to suppress system messages on macOS
 if platform.system() == 'Darwin':
-    # Set environment `variables
+    # Set environment variables
     os.environ['OBJC_DEBUG_MISSING_POOLS'] = 'NO'
     os.environ['OBJC_DISABLE_GC'] = 'YES'
     os.environ['LIBUSB_DEBUG'] = '0'  # Disable libusb debug output
@@ -122,6 +113,15 @@ DEFAULT_CONFIG = {
         "codec": "XVID",
         "fps": 30,
         "show_preview": True
+    },
+    "audio": {
+        "enabled": True,
+        "sample_rate": 44100,
+        "channels": 1,
+        "format": "paInt16",
+        "chunk_size": 1024,
+        "output_format": "wav",
+        "device_index": None
     },
     "servo": {
         "update_interval": 0.016,  # 60Hz
@@ -301,7 +301,8 @@ DEFAULT_CONFIG = {
         "log_level": "DEBUG",  # Changed from INFO to DEBUG
         "show_fps": True,
         "suppress_pixy_debug": True,
-        "pid_debug": True     # Enable PID debugging
+        "pid_debug": True,     # Enable PID debugging
+        "keep_audio_files": False  # Clean up audio files after combining
     }
 }
 
@@ -378,6 +379,46 @@ def suppress_stdout_stderr():
         os.close(saved_stdout_fd)
         os.close(saved_stderr_fd)
         os.close(devnull_fd)
+        
+        # Get the captured output
+        stdout_value = stdout_buffer.getvalue()
+        stderr_value = stderr_buffer.getvalue()
+        
+        # If there's any stderr content, log it as error
+        if stderr_value:
+            logging.error(stderr_value.strip())
+        
+        # If there's any stdout content, log it as debug
+        if stdout_value:
+            logging.debug(stdout_value.strip())
+
+# Create a specialized version for Pixy operations that won't interfere with system permissions
+@contextmanager
+def suppress_pixy_output():
+    """Context manager to capture and suppress Pixy2-specific output.
+    This specialized version is designed to suppress only Pixy2 noise
+    while allowing system permission dialogs to function normally."""
+    
+    # Save the original stdout/stderr at Python level
+    old_stdout = sys.stdout
+    old_stderr = sys.stderr
+    
+    try:
+        # Create string buffers for Python-level capture only
+        # This avoids replacing the actual file descriptors
+        # which would interfere with system permission dialogs
+        stdout_buffer = io.StringIO()
+        stderr_buffer = io.StringIO()
+        
+        # Replace Python-level stdout/stderr only
+        sys.stdout = stdout_buffer
+        sys.stderr = stderr_buffer
+        
+        yield
+    finally:
+        # Restore Python-level stdout/stderr
+        sys.stdout = old_stdout
+        sys.stderr = old_stderr
         
         # Get the captured output
         stdout_value = stdout_buffer.getvalue()
@@ -1932,14 +1973,59 @@ def init_pixy_with_suppression():
     except:
         pass
     
-    # Initialize Pixy2
-    with suppress_stdout_stderr():
+    # Initialize Pixy2 using the specialized suppression
+    # that won't interfere with system permission dialogs
+    with suppress_pixy_output():
         return pixy.init()
+
+def ensure_audio_permissions():
+    """
+    Explicitly check and request microphone permissions.
+    This function attempts to initialize a temporary audio stream
+    to trigger the system permission dialog if needed.
+    Returns True if permissions appear granted, False otherwise.
+    """
+    try:
+        import pyaudio
+        print("Checking audio permissions...")
+        
+        # Create a temporary PyAudio instance just to trigger permissions
+        temp_audio = pyaudio.PyAudio()
+        
+        # Try to open a temporary stream
+        # This will trigger the permission dialog if needed
+        try:
+            temp_stream = temp_audio.open(
+                format=pyaudio.paInt16,
+                channels=1,
+                rate=44100,
+                input=True,
+                frames_per_buffer=1024,
+                start=False  # Don't actually start recording
+            )
+            temp_stream.close()
+            temp_audio.terminate()
+            print("Microphone access appears to be granted")
+            return True
+        except Exception as e:
+            # If we get an error like "IOError: [Errno -9996] Invalid input device",
+            # it may indicate permission issues
+            print(f"Microphone check resulted in error: {str(e)}")
+            temp_audio.terminate()
+            return False
+    except Exception as e:
+        print(f"Failed to check audio permissions: {str(e)}")
+        return False
 
 def main():
     try:
         # Setup logging and get terminal handler
         log_file, terminal = setup_logging()
+        
+        # Explicitly check for audio permissions BEFORE any Pixy2 initialization
+        # This ensures the permission dialog can appear if needed
+        if CONFIG.get('audio', {}).get('enabled', False):
+            ensure_audio_permissions()
         
         # Disable debug output from Pixy2
         pixy.set_debug(False)
@@ -1951,25 +2037,29 @@ def main():
             sys.exit(1)
 
         # Switch to video mode
-        with suppress_stdout_stderr():
+        with suppress_pixy_output():
             prog_result = pixy.change_prog("video")
         if prog_result < 0:
             print(f"Failed to switch to video mode (code: {prog_result})")
             sys.exit(1)
 
         # Stop current program to allow raw frame capture
-        with suppress_stdout_stderr():
+        with suppress_pixy_output():
             pixy.stop()
 
         # Get frame dimensions
-        with suppress_stdout_stderr():
+        with suppress_pixy_output():
             FRAME_WIDTH = pixy.get_raw_frame_width()
             FRAME_HEIGHT = pixy.get_raw_frame_height()
         print(f"Frame dimensions: {FRAME_WIDTH}x{FRAME_HEIGHT}")
 
+        # Set recording flag before audio initialization
+        recording = True
+        
         # Create video writer with timestamped filename
         fourcc = cv2.VideoWriter_fourcc(*CONFIG['video']['codec'])
-        video_path = get_video_path()
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        video_path = os.path.join(ensure_output_dir(), f'video_servo_{timestamp}.mp4')
         out = cv2.VideoWriter(video_path, fourcc, CONFIG['video']['fps'], (FRAME_WIDTH, FRAME_HEIGHT))
 
         # Initialize audio recorder if enabled in config
@@ -1983,13 +2073,15 @@ def main():
                     CONFIG['audio']['device_index'] = device_index
                 
                 audio_recorder = AudioRecorder(CONFIG)
-                audio_path = get_audio_path()
+                audio_path = get_audio_path()  # Using the function for consistency
                 
-                # Start audio recording here
+                # Start audio recording here if recording flag is true
                 if recording and audio_recorder:
                     audio_recorder.start_recording(audio_path)
+                    print(f"Started recording to: {video_path} with audio: {os.path.basename(audio_path)}")
+                else:
+                    print("Audio recorder initialized but not recording yet")
                 
-                print(f"Audio recording initialized successfully")
             except Exception as e:
                 print(f"Failed to initialize audio recording: {str(e)}")
                 audio_recorder = None
@@ -2050,7 +2142,6 @@ def main():
         last_update = time.time()
         frames_processed = 0
         start_time = time.time()
-        recording = True
         
         # Track which keys were pressed in the previous iteration
         previously_pressed_keys = set()
@@ -2068,7 +2159,9 @@ def main():
                 elif key == ord('r'):  # toggle recording
                     recording = not recording
                     if recording:
-                        video_path = get_video_path()
+                        # Generate matching timestamps for video and audio
+                        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                        video_path = os.path.join(ensure_output_dir(), f'video_servo_{timestamp}.mp4')
                         out = cv2.VideoWriter(video_path, 
                                            cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
                                            CONFIG['video']['fps'], 
@@ -2076,9 +2169,9 @@ def main():
                         
                         # Start audio recording if available
                         if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
-                            audio_path = get_audio_path()
+                            audio_path = os.path.join(ensure_output_dir(), f'audio_servo_{timestamp}.wav')
                             audio_recorder.start_recording(audio_path)
-                            print(f"Started recording to: {video_path} with audio")
+                            print(f"Started recording to: {video_path} with audio: {os.path.basename(audio_path)}")
                         else:
                             print(f"Started recording to: {video_path}")
                     else:
@@ -2087,11 +2180,27 @@ def main():
                         # Stop audio recording if available
                         if audio_recorder and audio_recorder.is_recording:
                             audio_recorder.stop_recording()
-                            # Combine audio and video if both were recorded
+                            # Verify audio file was created and check its size
                             if audio_path and os.path.exists(audio_path):
+                                audio_size = os.path.getsize(audio_path)
+                                print(f"Audio file created: {os.path.basename(audio_path)} ({audio_size} bytes)")
+                                
+                                # Combine audio and video if both were recorded
                                 combined_path = combine_audio_video(video_path, audio_path)
                                 if combined_path:
                                     print(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                                    # Keep or clean up original files based on debug setting
+                                    if CONFIG.get('debug', {}).get('keep_audio_files', False):
+                                        print(f"Kept original audio file for debugging: {os.path.basename(audio_path)}")
+                                    else:
+                                        # Clean up original files
+                                        try:
+                                            os.remove(audio_path)
+                                            os.remove(video_path)
+                                        except Exception as e:
+                                            print(f"Warning: Could not clean up original files: {str(e)}")
+                            else:
+                                print(f"WARNING: Audio file not found after recording: {os.path.basename(audio_path) if audio_path else 'unknown'}")
                         
                         print(f"Stopped recording: {video_path}")
                 elif key == ord('p'):  # toggle preview
@@ -2144,7 +2253,7 @@ def main():
 
             # Get raw frame and process it
             ret = -1
-            with suppress_stdout_stderr():
+            with suppress_pixy_output():
                 ret = pixy.get_raw_frame(frame_buffer)
             if ret >= 0:
                 frame = bayer_to_rgb(frame_buffer, FRAME_WIDTH, FRAME_HEIGHT)
@@ -2160,7 +2269,9 @@ def main():
                         elif key == ord('r'):
                             recording = not recording
                             if recording:
-                                video_path = get_video_path()
+                                # Generate matching timestamps for video and audio
+                                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                                video_path = os.path.join(ensure_output_dir(), f'video_servo_{timestamp}.mp4')
                                 out = cv2.VideoWriter(video_path, 
                                                    cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
                                                    CONFIG['video']['fps'], 
@@ -2168,9 +2279,9 @@ def main():
                                 
                                 # Start audio recording if available
                                 if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
-                                    audio_path = get_audio_path()
+                                    audio_path = os.path.join(ensure_output_dir(), f'audio_servo_{timestamp}.wav')
                                     audio_recorder.start_recording(audio_path)
-                                    print(f"Started recording to: {video_path} with audio")
+                                    print(f"Started recording to: {video_path} with audio: {os.path.basename(audio_path)}")
                                 else:
                                     print(f"Started recording to: {video_path}")
                             else:
@@ -2179,11 +2290,27 @@ def main():
                                 # Stop audio recording if available
                                 if audio_recorder and audio_recorder.is_recording:
                                     audio_recorder.stop_recording()
-                                    # Combine audio and video if both were recorded
+                                    # Verify audio file was created and check its size
                                     if audio_path and os.path.exists(audio_path):
+                                        audio_size = os.path.getsize(audio_path)
+                                        print(f"Audio file created: {os.path.basename(audio_path)} ({audio_size} bytes)")
+                                        
+                                        # Combine audio and video if both were recorded
                                         combined_path = combine_audio_video(video_path, audio_path)
                                         if combined_path:
                                             print(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                                            # Keep or clean up original files based on debug setting
+                                            if CONFIG.get('debug', {}).get('keep_audio_files', False):
+                                                print(f"Kept original audio file for debugging: {os.path.basename(audio_path)}")
+                                            else:
+                                                # Clean up original files
+                                                try:
+                                                    os.remove(audio_path)
+                                                    os.remove(video_path)
+                                                except Exception as e:
+                                                    print(f"Warning: Could not clean up original files: {str(e)}")
+                                    else:
+                                        print(f"WARNING: Audio file not found after recording: {os.path.basename(audio_path) if audio_path else 'unknown'}")
                                 
                                 print(f"Stopped recording: {video_path}")
                         elif key == ord('p'):
@@ -2210,7 +2337,7 @@ def main():
                 new_tilt = tilt_controller.update(tilt_error)
 
                 try:
-                    with suppress_stdout_stderr():
+                    with suppress_pixy_output():
                         pixy.set_servos(int(new_pan), int(new_tilt))
                     current_pan = new_pan
                     current_tilt = new_tilt
@@ -2261,11 +2388,29 @@ def main():
             try:
                 if audio_recorder.is_recording:
                     audio_recorder.stop_recording()
-                    # Combine audio and video if both were recorded
-                    if audio_path and os.path.exists(audio_path) and video_path and os.path.exists(video_path):
-                        combined_path = combine_audio_video(video_path, audio_path)
-                        if combined_path:
-                            print(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                    # Verify audio file was created and check its size
+                    if audio_path and os.path.exists(audio_path):
+                        audio_size = os.path.getsize(audio_path)
+                        print(f"Audio file created: {os.path.basename(audio_path)} ({audio_size} bytes)")
+                        
+                        # Combine audio and video if both were recorded
+                        if video_path and os.path.exists(video_path):
+                            combined_path = combine_audio_video(video_path, audio_path)
+                            if combined_path:
+                                print(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                                # Keep or clean up original files based on debug setting
+                                if CONFIG.get('debug', {}).get('keep_audio_files', False):
+                                    print(f"Kept original audio file for debugging: {os.path.basename(audio_path)}")
+                                else:
+                                    # Clean up original files
+                                    try:
+                                        os.remove(audio_path)
+                                        os.remove(video_path)
+                                    except Exception as e:
+                                        print(f"Warning: Could not clean up original files: {str(e)}")
+                        else:
+                            print(f"WARNING: Audio file not found after recording: {os.path.basename(audio_path) if audio_path else 'unknown'}")
+                
                 audio_recorder.cleanup()
             except Exception as e:
                 print(f"Error during audio cleanup: {str(e)}")
@@ -2275,7 +2420,7 @@ def main():
         fps = frames_processed/elapsed_time if elapsed_time > 0 else 0
         
         # Suppress all Pixy2-related cleanup operations
-        with suppress_stdout_stderr():
+        with suppress_pixy_output():
             try:
                 # Center the servos before exiting
                 pixy.set_servos(int(PIXY_RCS_CENTER_POSITION), int(PIXY_RCS_CENTER_POSITION))
