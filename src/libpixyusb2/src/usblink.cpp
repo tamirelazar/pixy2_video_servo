@@ -22,7 +22,7 @@
 #include "../../common/inc/pixydefs.h"
 #include "../include/usblink.h"
 #include "../include/util.h"
-#include <libusb-1.0/libusb.h>
+#include <libusb.h>
 #include "debuglog.h"
 
 USBLink::USBLink()
