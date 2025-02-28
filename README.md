@@ -171,3 +171,56 @@ This project is derived from the Pixy2 library. All original Pixy2 code retains 
 3. Commit your changes (`git commit -m 'Add some amazing feature'`)
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request 
+
+## Audio-Video Synchronization
+
+The system now includes robust audio-video synchronization to ensure that recorded media stays properly aligned. This resolves issues where the audio track might be out of sync with the video.
+
+### Key Features
+
+- **Timestamp-Based Synchronization**: Each audio and video frame is precisely timestamped at capture time
+- **Real-time Synchronized Access**: External applications can access perfectly synchronized audio and video streams
+- **Drift Monitoring**: The system continuously monitors audio-video drift with visual indicators
+- **Enhanced FFmpeg Processing**: Improved audio-video combination that uses timestamp metadata
+- **Configurable Parameters**: Fine-tune synchronization behavior through config.json
+
+### Configuration
+
+Configure synchronization in the `config.json` file:
+
+```json
+"sync": {
+  "buffer_size": 30,           // Number of frames to keep in sync buffer
+  "enabled": true,             // Enable/disable synchronization
+  "max_drift_warning_ms": 50,  // Threshold for warning about drift (ms)
+  "max_drift_error_ms": 100    // Threshold for error-level drift (ms)
+}
+```
+
+### Debug Options
+
+Enable sync debugging in the `config.json` file:
+
+```json
+"debug": {
+  "show_sync_info": true       // Show sync quality info on frames
+}
+```
+
+### Accessing Synchronized Media
+
+External applications can access synchronized media in real-time:
+
+```python
+from video_servo_interface import get_synchronized_media
+
+# Get synchronized media
+sync_quality, frame, audio_data, timestamp = get_synchronized_media()
+
+# sync_quality: Dictionary with stats about sync quality (avg_drift, max_drift)
+# frame: The synchronized video frame (numpy array)
+# audio_data: Raw audio data (bytes)
+# timestamp: Timestamp in milliseconds
+```
+
+See `test_sync.py` for a complete example of a program that accesses synchronized media streams. 

@@ -10,6 +10,7 @@ import numpy as np
 from contextlib import contextmanager
 import subprocess
 import sys
+from media_sync import MediaTimestampGenerator
 
 # Configure logging
 logger = logging.getLogger("audio_recorder")
@@ -33,10 +34,11 @@ class AudioRecorder:
             raise
             
         self.stream = None
-        self.frames = []
+        self.frames = []  # Will be changed to store (timestamp, data) tuples
         self.is_recording = False
         self.recording_thread = None
         self.output_path = None
+        self.timestamp_generator = None  # Will be initialized on recording start
         self.setup_format()
         
     def setup_format(self):
@@ -114,6 +116,9 @@ class AudioRecorder:
         self.frames = []
         self.is_recording = True
         
+        # Initialize timestamp generator
+        self.timestamp_generator = MediaTimestampGenerator()
+        
         # Select device
         device_index = self.config['audio']['device_index']
         if device_index is not None:
@@ -157,8 +162,11 @@ class AudioRecorder:
         
         while self.is_recording:
             try:
+                # Get current timestamp before reading audio data
+                timestamp = self.timestamp_generator.get_timestamp()
+                
                 data = self.stream.read(self.chunk, exception_on_overflow=False)
-                self.frames.append(data)
+                self.frames.append((timestamp, data))  # Store timestamp with audio data
                 frame_count += 1
                 error_count = 0  # Reset error count on successful read
                 
@@ -167,7 +175,7 @@ class AudioRecorder:
                 if current_time - last_log_time >= log_interval:
                     logger.debug("Recording progress: %d frames collected (%d bytes)", 
                                frame_count, 
-                               sum(len(frame) for frame in self.frames))
+                               sum(len(frame[1]) for frame in self.frames))  # Access data via tuple index 1
                     last_log_time = current_time
                     
             except Exception as e:
@@ -186,7 +194,7 @@ class AudioRecorder:
                 
         logger.debug("Record audio thread finished with %d frames (%d bytes)", 
                    len(self.frames), 
-                   sum(len(frame) for frame in self.frames))
+                   sum(len(frame[1]) for frame in self.frames))  # Access data via tuple index 1
                 
     def stop_recording(self):
         """Stop recording and save audio file"""
@@ -200,86 +208,88 @@ class AudioRecorder:
         # Wait for recording thread to finish
         if self.recording_thread and self.recording_thread.is_alive():
             logger.debug("Waiting for recording thread to finish")
-            self.recording_thread.join(timeout=1.0)
+            self.recording_thread.join(timeout=2.0)
             if self.recording_thread.is_alive():
-                logger.warning("Recording thread did not finish within timeout")
-            
-        # Close and cleanup stream
+                logger.warning("Recording thread did not finish, proceeding anyway")
+                
+        # Close the audio stream
         if self.stream:
-            logger.debug("Closing audio stream")
             try:
+                logger.debug("Closing audio stream")
                 self.stream.stop_stream()
                 self.stream.close()
                 logger.debug("Audio stream closed")
             except Exception as e:
                 logger.error("Error closing audio stream: %s", str(e))
-            finally:
-                self.stream = None
-            
-        # Save recorded audio
+                
+        # Save the audio file if we have frames
         if self.frames and self.output_path:
-            logger.debug("Saving %d frames to audio file", len(self.frames))
-            if not self._save_audio_file():
-                logger.error("Failed to save audio file")
-                return False
-            
-        return True
-        
-    def _save_audio_file(self):
-        """Save recorded audio frames to a WAV file"""
-        if not self.frames:
-            logger.error("No audio frames to save")
-            return False
-            
-        if not self.output_path:
-            logger.error("No output path specified")
-            return False
-        
-        # Debug information about the frames
-        total_frames = len(self.frames)
-        total_data_size = sum(len(frame) for frame in self.frames)
-        logger.info("Preparing to save %d audio frames (%d bytes total) to %s", 
-                   total_frames, total_data_size, self.output_path)
-            
-        try:
-            # Create directory if it doesn't exist
-            output_dir = os.path.dirname(self.output_path)
-            if output_dir and not os.path.exists(output_dir):
-                logger.debug("Creating output directory: %s", output_dir)
-                os.makedirs(output_dir)
+            try:
+                logger.debug("Saving audio to %s", self.output_path)
                 
-            logger.debug("Writing %d frames to WAV file: %s", 
-                       len(self.frames), self.output_path)
-            with wave.open(self.output_path, 'wb') as wf:
-                wf.setnchannels(self.channels)
-                wf.setsampwidth(self.audio.get_sample_size(self.format))
-                wf.setframerate(self.sample_rate)
-                data = b''.join(self.frames)
-                logger.debug("Writing %d bytes of audio data", len(data))
-                wf.writeframes(data)
+                # Ensure output directory exists
+                os.makedirs(os.path.dirname(os.path.abspath(self.output_path)), exist_ok=True)
                 
-            # Verify file was created with non-zero size
-            if os.path.exists(self.output_path):
+                # Write audio data to file
+                with wave.open(self.output_path, 'wb') as wf:
+                    wf.setnchannels(self.channels)
+                    wf.setsampwidth(self.audio.get_sample_size(self.format))
+                    wf.setframerate(self.sample_rate)
+                    # Extract just the audio data from each (timestamp, data) tuple
+                    for _, audio_data in self.frames:
+                        wf.writeframes(audio_data)
+                
+                # Create timestamp file for synchronization
+                self._save_timestamp_metadata()
+                
                 file_size = os.path.getsize(self.output_path)
-                logger.info("Audio saved to %s (%d bytes)", self.output_path, file_size)
-                if file_size < 100:
-                    logger.warning("Audio file is suspiciously small (%d bytes)", file_size)
-                    # Sample some audio data for debugging
-                    if self.frames and len(self.frames) > 0:
-                        first_frame = self.frames[0]
-                        logger.debug("First frame size: %d bytes, starts with: %s", 
-                                     len(first_frame), 
-                                     str(first_frame[:20]) if len(first_frame) >= 20 else str(first_frame))
+                logger.info("Audio saved to %s (%d bytes / %.2f MB)", 
+                          self.output_path, 
+                          file_size,
+                          file_size / (1024 * 1024))
+                          
                 return True
-            else:
-                logger.error("Audio file was not created")
+            except Exception as e:
+                logger.error("Failed to save audio file: %s", str(e))
+                import traceback
+                logger.error("Traceback: %s", traceback.format_exc())
                 return False
-        except Exception as e:
-            logger.error("Error saving audio file: %s", str(e))
-            import traceback
-            logger.error("Traceback: %s", traceback.format_exc())
+        else:
+            logger.warning("No audio frames collected or no output path, nothing to save")
             return False
+    
+    def _save_timestamp_metadata(self):
+        """Save timestamp metadata to a file"""
+        try:
+            if not self.frames:
+                logger.warning("No frames to save timestamps for")
+                return
             
+            # Create metadata filename by adding .meta.json extension
+            metadata_path = self.output_path + '.meta.json'
+            
+            # Prepare timestamp data - we only need frame index and timestamps
+            timestamp_data = {
+                "sample_rate": self.sample_rate,
+                "channels": self.channels,
+                "chunk_size": self.chunk,
+                "frame_count": len(self.frames),
+                "total_samples": len(self.frames) * self.chunk,
+                "frames": [
+                    {"frame_index": i, "timestamp_ms": ts}
+                    for i, (ts, _) in enumerate(self.frames)
+                ]
+            }
+            
+            # Save as JSON
+            import json
+            with open(metadata_path, 'w') as f:
+                json.dump(timestamp_data, f, indent=2)
+                
+            logger.debug("Saved timestamp metadata to %s", metadata_path)
+        except Exception as e:
+            logger.error("Failed to save timestamp metadata: %s", str(e))
+    
     def cleanup(self):
         """Clean up PyAudio resources"""
         logger.debug("Cleaning up AudioRecorder resources")
@@ -295,9 +305,25 @@ class AudioRecorder:
             except Exception as e:
                 logger.error("Error terminating PyAudio: %s", str(e))
 
+    def get_audio_frames_with_timestamps(self):
+        """Return a copy of the current audio frames with their timestamps
+        
+        Returns:
+            List of (timestamp, audio_data) tuples
+        """
+        return self.frames.copy() if self.frames else []
+
+    def get_latest_audio_frame(self):
+        """Return the latest audio frame and timestamp
+        
+        Returns:
+            Tuple of (timestamp, audio_data) or None if no frames
+        """
+        return self.frames[-1] if self.frames else None
+
 
 def combine_audio_video(video_path, audio_path, output_path=None):
-    """Combine video and audio files using ffmpeg"""
+    """Combine video and audio files using ffmpeg with enhanced synchronization"""
     logger.info("Combining video and audio: video=%s, audio=%s", 
                os.path.basename(video_path), os.path.basename(audio_path))
                
@@ -323,6 +349,14 @@ def combine_audio_video(video_path, audio_path, output_path=None):
     if audio_size == 0:
         logger.error("Audio file is empty: %s", audio_path)
         return None
+    
+    # Check for metadata file
+    metadata_path = audio_path + '.meta.json'
+    use_metadata = os.path.exists(metadata_path)
+    if use_metadata:
+        logger.info("Found audio metadata file, will use for enhanced synchronization")
+    else:
+        logger.warning("No audio metadata file found, using basic synchronization")
         
     if output_path is None:
         # Generate output path based on video path
@@ -345,18 +379,67 @@ def combine_audio_video(video_path, audio_path, output_path=None):
         except (subprocess.SubprocessError, FileNotFoundError) as e:
             logger.error("FFmpeg not found or not working: %s", str(e))
             return None
+        
+        # Load metadata if available
+        offset_ms = 0
+        if use_metadata:
+            try:
+                import json
+                with open(metadata_path, 'r') as f:
+                    metadata = json.load(f)
+                
+                # Get the timestamp of the first audio frame for synchronization
+                if metadata.get("frames") and len(metadata["frames"]) > 0:
+                    # Use the first frame's timestamp as our baseline
+                    offset_ms = metadata["frames"][0]["timestamp_ms"]
+                    logger.debug("Using metadata offset: %d ms", offset_ms)
+            except Exception as e:
+                logger.error("Failed to load metadata file: %s", str(e))
+                use_metadata = False
+        
+        # Prepare ffmpeg command with enhanced synchronization options
+        cmd = []
+        
+        # Add synchronization options based on metadata availability
+        if use_metadata and offset_ms > 0:
+            # Calculate offset in seconds (for itsoffset parameter)
+            offset_sec = offset_ms / 1000.0
+            logger.debug("Using offset: %f seconds (%d ms)", offset_sec, offset_ms)
             
-        # Use subprocess to call ffmpeg directly
-        cmd = [
-            'ffmpeg',
-            '-i', video_path,
-            '-i', audio_path,
+            # Apply offset to input - must come BEFORE the input it applies to
+            cmd.extend([
+                'ffmpeg',
+                '-i', video_path,
+                '-itsoffset', f'{offset_sec}',  # Apply offset to the next input (audio)
+                '-i', audio_path,
+            ])
+        else:
+            # No special timing parameters needed
+            cmd.extend([
+                'ffmpeg',
+                '-i', video_path,
+                '-i', audio_path,
+            ])
+        
+        # Add codec parameters (applies to both cases)
+        cmd.extend([
             '-c:v', 'copy',     # Copy video codec to avoid re-encoding
             '-c:a', 'aac',      # Use AAC for audio
             '-strict', 'experimental',
-            '-y',               # Overwrite output files without asking
-            output_path
-        ]
+            '-map', '0:v',      # Map video from the first input
+            '-map', '1:a',      # Map audio from the second input
+            '-shortest',        # End when shortest input ends
+        ])
+        
+        # Add additional synchronization parameters
+        if use_metadata:
+            cmd.extend([
+                '-vsync', '2',              # Passthrough video with sync inserts if needed
+                '-async', '1000'            # Audio sync tolerance in samples
+            ])
+        
+        # Add output file path and overwrite flag
+        cmd.extend(['-y', output_path])
         
         logger.debug("Running FFmpeg command: %s", ' '.join(cmd))
         

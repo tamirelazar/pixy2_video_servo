@@ -28,6 +28,8 @@ import threading
 
 # Import audio recorder module
 from audio_recorder import AudioRecorder, combine_audio_video, select_audio_device
+# Import media synchronization classes
+from media_sync import MediaTimestampGenerator, SynchronizedMediaHandler
 
 """
 Movement System Architecture
@@ -302,7 +304,11 @@ DEFAULT_CONFIG = {
         "show_fps": True,
         "suppress_pixy_debug": True,
         "pid_debug": True,     # Enable PID debugging
-        "keep_audio_files": False  # Clean up audio files after combining
+        "keep_audio_files": False,  # Clean up audio files after combining
+        "show_sync_info": False  # Add this line for sync info
+    },
+    "sync": {
+        "buffer_size": 30  # Add this line for sync buffer size
     }
 }
 
@@ -2149,6 +2155,38 @@ def main():
         # Show interface
         terminal.show_interface(log_file)
         
+        # Initialize timestamp generator and synchronization handler
+        timestamp_generator = MediaTimestampGenerator()
+        sync_handler = SynchronizedMediaHandler(max_buffer_size=CONFIG.get('sync', {}).get('buffer_size', 30))
+        
+        # Add function and thread for audio frame synchronization
+        def audio_sync_worker():
+            """Worker thread to sync audio frames from the recorder to the sync handler"""
+            last_frame_count = 0
+            
+            while True:
+                if audio_recorder and audio_recorder.is_recording:
+                    # Get audio frames with timestamps
+                    audio_frames = audio_recorder.get_audio_frames_with_timestamps()
+                    
+                    # Only process new frames
+                    if len(audio_frames) > last_frame_count:
+                        # Add new frames to sync handler
+                        for i in range(last_frame_count, len(audio_frames)):
+                            timestamp, audio_data = audio_frames[i]
+                            sync_handler.add_audio_frame(timestamp, audio_data)
+                        
+                        last_frame_count = len(audio_frames)
+                
+                # Short sleep to prevent excessive CPU usage
+                time.sleep(0.01)
+        
+        # Start audio sync thread if audio is enabled
+        if CONFIG.get('audio', {}).get('enabled', False):
+            audio_sync_thread = threading.Thread(target=audio_sync_worker)
+            audio_sync_thread.daemon = True
+            audio_sync_thread.start()
+        
         while True:
             # Handle terminal input
             char = getch_non_blocking()
@@ -2166,6 +2204,10 @@ def main():
                                            cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
                                            CONFIG['video']['fps'], 
                                            (FRAME_WIDTH, FRAME_HEIGHT))
+                        
+                        # Reset the timestamp generator when starting a new recording
+                        timestamp_generator.reset()
+                        sync_handler.clear()
                         
                         # Start audio recording if available
                         if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
@@ -2258,7 +2300,23 @@ def main():
             if ret >= 0:
                 frame = bayer_to_rgb(frame_buffer, FRAME_WIDTH, FRAME_HEIGHT)
                 if recording:
+                    # Get current timestamp
+                    current_timestamp = timestamp_generator.get_timestamp()
+                    
+                    # Add frame to synchronization handler
+                    sync_handler.add_video_frame(current_timestamp, frame)
+                    
+                    # Write frame to video file
                     out.write(frame)
+                    
+                    # Display sync quality information if enabled
+                    if CONFIG.get('debug', {}).get('show_sync_info', False):
+                        sync_quality = sync_handler.get_sync_quality()
+                        if sync_quality["frame_count"] > 0:
+                            sync_text = f"Sync: Avg={sync_quality['avg_drift']:.1f}ms Max={sync_quality['max_drift']:.1f}ms"
+                            cv2.putText(frame, sync_text, (10, FRAME_HEIGHT - 10), 
+                                      cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+                
                 if CONFIG['video']['show_preview']:
                     cv2.imshow('Pixy2 Raw Frame', frame)
                     # Handle OpenCV window input
@@ -2276,6 +2334,10 @@ def main():
                                                    cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
                                                    CONFIG['video']['fps'], 
                                                    (FRAME_WIDTH, FRAME_HEIGHT))
+                                
+                                # Reset the timestamp generator when starting a new recording
+                                timestamp_generator.reset()
+                                sync_handler.clear()
                                 
                                 # Start audio recording if available
                                 if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
@@ -2454,6 +2516,38 @@ def main():
 
         # Cleanup and finalize log
         finalize_logging(log_file)
+
+# Add a function to get synchronized frames - can be called from external applications
+def get_synchronized_media():
+    """Get the latest synchronized audio and video frames
+    
+    Returns:
+        tuple: (sync_quality, video_frame, audio_data, timestamp)
+        sync_quality: Dictionary with sync metrics
+        video_frame: The synchronized video frame (numpy array)
+        audio_data: Raw audio data (bytes)
+        timestamp: Timestamp in milliseconds
+    """
+    global sync_handler
+    
+    if not sync_handler:
+        return None, None, None, None
+    
+    # Get synchronized frame at the latest timestamp
+    audio_frame, video_frame = sync_handler.get_synchronized_frame()
+    
+    if not audio_frame or not video_frame:
+        return None, None, None, None
+    
+    # Extract data
+    audio_timestamp, audio_data = audio_frame
+    video_timestamp, frame = video_frame
+    
+    # Get sync quality
+    sync_quality = sync_handler.get_sync_quality()
+    
+    # Use audio timestamp as the reference
+    return sync_quality, frame, audio_data, audio_timestamp
 
 if __name__ == "__main__":
     main() 

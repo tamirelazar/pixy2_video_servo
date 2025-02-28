@@ -192,6 +192,14 @@
         "log_level": "DEBUG",
         "show_fps": true,
         "suppress_pixy_debug": true,
-        "pid_debug": true
+        "pid_debug": false,
+        "keep_audio_files": false,
+        "show_sync_info": true
+    },
+    "sync": {
+        "buffer_size": 30,
+        "enabled": true,
+        "max_drift_warning_ms": 50,
+        "max_drift_error_ms": 100
     }
 }
