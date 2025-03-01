@@ -1528,7 +1528,7 @@ def analyze_log_file(log_file_path):
     except Exception as e:
         return f"Error analyzing log file: {str(e)}\n"
 
-def create_terminal_handler(use_rich=False, use_textual=False):
+def create_terminal_handler(use_rich=False, use_textual=False, initialized_components=None):
     """Factory function to create the appropriate terminal handler."""
     # Check if Textual UI is requested and available
     if use_textual and TEXTUAL_AVAILABLE:
@@ -1537,8 +1537,8 @@ def create_terminal_handler(use_rich=False, use_textual=False):
             logger = logging.getLogger(__name__)
             logger.info("Using Textual TUI for terminal display")
             
-            # Create and test the Textual terminal handler
-            textual_handler = TextualTerminalHandler()
+            # Create and test the Textual terminal handler with initialized components
+            textual_handler = TextualTerminalHandler(initialized_components=initialized_components)
             
             # Simple functionality test to catch compatibility issues early
             if hasattr(textual_handler, 'app') and hasattr(textual_handler, 'show_interface'):
@@ -2519,64 +2519,12 @@ def main():
             CONFIG['terminal']['use_rich_ui'] = False
             CONFIG['terminal']['use_textual_ui'] = False
 
-    # Create the appropriate terminal handler based on configuration
-    use_rich = CONFIG.get('terminal', {}).get('use_rich_ui', False)
-    use_textual = CONFIG.get('terminal', {}).get('use_textual_ui', False)
-    
-    # Create terminal handler with extra error handling for textual UI
-    terminal = None
-    if use_textual:
-        try:
-            terminal = create_terminal_handler(use_rich=False, use_textual=True)
-            if terminal is None:
-                # If textual handler creation fails, fall back to rich
-                logging.warning("Failed to create Textual terminal handler, falling back to Rich")
-                use_textual = False
-                use_rich = True
-                terminal = create_terminal_handler(use_rich=True, use_textual=False)
-        except Exception as e:
-            logging.error(f"Error creating Textual terminal handler: {e}")
-            logging.error(traceback.format_exc())
-            # Fall back to standard terminal
-            use_textual = False
-            use_rich = False
-            terminal = create_terminal_handler(use_rich=False, use_textual=False)
-    elif use_rich:
-        try:
-            terminal = create_terminal_handler(use_rich=True, use_textual=False)
-            if terminal is None:
-                # If rich handler creation fails, fall back to standard
-                logging.warning("Failed to create Rich terminal handler, falling back to standard")
-                use_rich = False
-                terminal = create_terminal_handler(use_rich=False, use_textual=False)
-        except Exception as e:
-            logging.error(f"Error creating Rich terminal handler: {e}")
-            logging.error(traceback.format_exc())
-            # Fall back to standard terminal
-            use_rich = False
-            terminal = create_terminal_handler(use_rich=False, use_textual=False)
-    else:
-        terminal = create_terminal_handler(use_rich=False, use_textual=False)
-    
-    if terminal is None:
-        logging.error("Failed to create terminal handler!")
-        return 1
-    
-    # Initialize logger
+    # Initialize components before creating terminal handler
+    components = {}
     logger = logging.getLogger(__name__)
     
-    # Show the initial interface
-    terminal.show_interface(log_file)
-    
-    # Check performance mode
-    terminal.set_performance_mode(CONFIG.get('terminal', {}).get('performance_mode', False))
-
     try:
-        # Ensure output directory exists
-        ensure_output_dir()
-        
         # Initialize audio component early to avoid permission issues
-        audio_recorder = None
         if CONFIG.get('audio', {}).get('enabled', True):
             try:
                 ensure_audio_permissions()
@@ -2587,36 +2535,25 @@ def main():
                     CONFIG['audio']['device_index'] = audio_device
                 
                 audio_recorder = AudioRecorder(CONFIG)
-                logging.info(f"Audio recorder initialized with device {audio_device}")
+                logger.info(f"Audio recorder initialized with device {audio_device}")
+                components['audio_recorder'] = audio_recorder
             except Exception as e:
-                logging.error(f"Error initializing audio: {e}")
-                logging.error(traceback.format_exc())
+                logger.error(f"Error initializing audio: {e}")
+                logger.error(traceback.format_exc())
                 audio_recorder = None
-        
-        # Initialize timestamp generator
-        timestamp_gen = MediaTimestampGenerator()
-        synchronized_media = SynchronizedMediaHandler(timestamp_gen)
-        
-        # Explicitly check for audio permissions BEFORE any Pixy2 initialization
-        # This ensures the permission dialog can appear if needed
-        if CONFIG.get('audio', {}).get('enabled', False):
-            ensure_audio_permissions()
-        
-        # Disable debug output from Pixy2
-        pixy.set_debug(False)
         
         # Initialize Pixy2 with all debug suppressed
         init_result = init_pixy_with_suppression()
         if init_result < 0:
-            print(f"Failed to initialize Pixy2 (code: {init_result})")
-            sys.exit(1)
+            logger.error(f"Failed to initialize Pixy2 (code: {init_result})")
+            return 1
 
         # Switch to video mode
         with suppress_pixy_output():
             prog_result = pixy.change_prog("video")
         if prog_result < 0:
-            print(f"Failed to switch to video mode (code: {prog_result})")
-            sys.exit(1)
+            logger.error(f"Failed to switch to video mode (code: {prog_result})")
+            return 1
 
         # Stop current program to allow raw frame capture
         with suppress_pixy_output():
@@ -2626,14 +2563,17 @@ def main():
         with suppress_pixy_output():
             FRAME_WIDTH = pixy.get_raw_frame_width()
             FRAME_HEIGHT = pixy.get_raw_frame_height()
-        print(f"Frame dimensions: {FRAME_WIDTH}x{FRAME_HEIGHT}")
+        logger.info(f"Frame dimensions: {FRAME_WIDTH}x{FRAME_HEIGHT}")
+        components['FRAME_WIDTH'] = FRAME_WIDTH
+        components['FRAME_HEIGHT'] = FRAME_HEIGHT
 
         # Allocate raw frame buffer
         try:
             frame_buffer = pixy.RawFrame(FRAME_WIDTH * FRAME_HEIGHT)
+            components['frame_buffer'] = frame_buffer
         except Exception as e:
-            print(f"Error allocating raw frame buffer: {str(e)}")
-            sys.exit(1)
+            logger.error(f"Error allocating raw frame buffer: {str(e)}")
+            return 1
 
         # Initialize the PID controllers for pan and tilt
         pan_controller = PID_Controller(
@@ -2643,58 +2583,89 @@ def main():
             CONFIG.get('servo', {}).get('tilt_gain', 500),
             0, 0, True)
         
+        components['pan_controller'] = pan_controller
+        components['tilt_controller'] = tilt_controller
+        
         # Set initial servo positions
         pan_controller.set_target(PIXY_RCS_CENTER_POSITION)
         tilt_controller.set_target(PIXY_RCS_CENTER_POSITION)
         
-        # Deadband is already configured in the PID_Controller constructor
-        # No need to call set_deadband as it doesn't exist
-
         # Initialize positions
         current_pan = PIXY_RCS_CENTER_POSITION
         current_tilt = PIXY_RCS_CENTER_POSITION
         target_pan = PIXY_RCS_CENTER_POSITION
         target_tilt = PIXY_RCS_CENTER_POSITION
-
+        
+        components['current_pan'] = current_pan
+        components['current_tilt'] = current_tilt
+        components['target_pan'] = target_pan
+        components['target_tilt'] = target_tilt
+        
         # Initialize movement state
         movement_state['pan']['last_position'] = current_pan
         movement_state['pan']['last_update'] = time.time()
         movement_state['tilt']['last_position'] = current_tilt
         movement_state['tilt']['last_update'] = time.time()
-
+        
         # Set initial positions
-        logger.info("Setting initial servo positions...")
         try:
             pixy.set_servos(int(current_pan), int(current_tilt))
             logger.info("Servos initialized successfully!")
         except Exception as e:
             logger.error(f"Error: Failed to set initial servo positions: {str(e)}")
-            sys.exit(1)
-
-        # Log control information instead of printing
-        logger.info("Control scheme initialized:")
-        logger.info("Movement: a/d for pan left/right, w/s for tilt up/down, c to center")
-        logger.info("Presets: 1-4 for different movement profiles")
-        logger.info("Speed: [ to decrease velocity, ] to increase velocity")
-        logger.info("Video: r to toggle recording, p to toggle preview, q to quit")
-
-        # Initialize terminal for non-blocking input
-        fd = None
-        old_settings = None
-        try:
-            fd, old_settings = init_terminal()
-        except Exception as e:
-            logging.error(f"Error initializing terminal: {str(e)}")
-            logging.error(traceback.format_exc())
-
-        last_update = time.time()
-        frames_processed = 0
+            return 1
+            
+        # Create the appropriate terminal handler based on configuration
+        use_rich = CONFIG.get('terminal', {}).get('use_rich_ui', False)
+        use_textual = CONFIG.get('terminal', {}).get('use_textual_ui', False)
         
+        # Create terminal handler with extra error handling for textual UI
+        terminal = None
+        if use_textual:
+            try:
+                terminal = create_terminal_handler(use_rich=False, use_textual=True, initialized_components=components)
+                if terminal is None:
+                    # If textual handler creation fails, fall back to rich
+                    logger.warning("Failed to create Textual terminal handler, falling back to Rich")
+                    use_textual = False
+                    use_rich = True
+                    terminal = create_terminal_handler(use_rich=True, use_textual=False)
+            except Exception as e:
+                logger.error(f"Error creating Textual terminal handler: {e}")
+                logger.error(traceback.format_exc())
+                # Fall back to standard terminal
+                use_textual = False
+                use_rich = False
+                terminal = create_terminal_handler(use_rich=False, use_textual=False)
+        elif use_rich:
+            try:
+                terminal = create_terminal_handler(use_rich=True, use_textual=False)
+                if terminal is None:
+                    # If rich handler creation fails, fall back to standard
+                    logger.warning("Failed to create Rich terminal handler, falling back to standard")
+                    use_rich = False
+                    terminal = create_terminal_handler(use_rich=False, use_textual=False)
+            except Exception as e:
+                logger.error(f"Error creating Rich terminal handler: {e}")
+                logger.error(traceback.format_exc())
+                # Fall back to standard terminal
+                use_rich = False
+                terminal = create_terminal_handler(use_rich=False, use_textual=False)
+        else:
+            terminal = create_terminal_handler(use_rich=False, use_textual=False)
+        
+        if terminal is None:
+            logger.error("Failed to create terminal handler!")
+            return 1
+        
+        # Show the initial interface
+        terminal.show_interface(log_file)
+        
+        # Check performance mode
+        terminal.set_performance_mode(CONFIG.get('terminal', {}).get('performance_mode', False))
+
         # Track which keys were pressed in the previous iteration
         previously_pressed_keys = set()
-        
-        # Show interface
-        terminal.show_interface(log_file)
         
         # Initialize timestamp generator and synchronization handler
         timestamp_generator = MediaTimestampGenerator()

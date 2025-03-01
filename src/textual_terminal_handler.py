@@ -12,12 +12,24 @@ from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Static, Header, Footer, Label
 from textual import events
 from textual.reactive import reactive
+from datetime import datetime
+from video_servo_interface import ensure_output_dir, combine_audio_video, CONFIG
 
 class TextualTerminalHandler:
     """Textual-based terminal handler for the video servo interface."""
     
-    def __init__(self):
-        """Initialize the Textual-based terminal handler."""
+    def __init__(self, initialized_components=None):
+        """Initialize the Textual-based terminal handler.
+        
+        Args:
+            initialized_components (dict, optional): Pre-initialized components including:
+                - audio_recorder: Initialized audio recorder
+                - pixy: Initialized Pixy2 camera
+                - frame_buffer: Allocated frame buffer
+                - pan_controller: Initialized PID controller for pan
+                - tilt_controller: Initialized PID controller for tilt
+                - etc.
+        """
         # Use safer import with fallback
         try:
             from video_servo_interface import CONFIG
@@ -42,6 +54,9 @@ class TextualTerminalHandler:
         self.last_preview_frame = None
         self.preview_mode = "normal"
         self.log_file_name = ""
+        
+        # Store pre-initialized components if provided
+        self.servo_components = initialized_components or {}
         
         # Performance tracking
         self.last_render_time = 0
@@ -122,6 +137,15 @@ class TextualTerminalHandler:
                 # Store handler reference for updating content
                 handler = None
                 
+                # Store references to program components
+                servo_components = None
+                
+                # Store recording state
+                recording = False
+                audio_path = None
+                video_path = None
+                out = None
+                
                 def compose(self):
                     """Create app layout"""
                     try:
@@ -148,10 +172,394 @@ class TextualTerminalHandler:
                 
                 def on_mount(self):
                     """Called when the app is mounted"""
-                    # Log successful mounting for debugging
                     import logging
                     logging.info("ServoApp mounted successfully")
                     
+                    # Start device initialization in background worker
+                    self.initialize_devices()
+                
+                async def initialize_devices(self):
+                    """Initialize all devices in background worker"""
+                    import logging
+                    from functools import partial
+                    import threading
+                    import asyncio
+                    
+                    # Update status to show initialization is in progress
+                    status_widget = self.query_one("#status", Static)
+                    status_widget.update("Initializing devices...")
+                    
+                    try:
+                        # Run device initialization in a separate thread to not block UI
+                        loop = asyncio.get_event_loop()
+                        
+                        # Create a future to track when initialization is complete
+                        self.init_complete = asyncio.Future()
+                        
+                        # Run device initialization in thread pool
+                        await loop.run_in_executor(None, self._initialize_devices_thread)
+                        
+                        # Wait for initialization to complete
+                        await self.init_complete
+                        
+                        # Setup keyboard event handlers
+                        self.setup_key_handlers()
+                        
+                        # Start the main capture and control loop
+                        self.start_capture_loop()
+                        
+                        logging.info("Device initialization complete")
+                        status_widget.update("Ready - all devices initialized")
+                        
+                    except Exception as e:
+                        logging.error(f"Error initializing devices: {e}")
+                        import traceback
+                        logging.error(traceback.format_exc())
+                        status_widget.update(f"ERROR: Failed to initialize devices: {str(e)}")
+                
+                def _initialize_devices_thread(self):
+                    """Run device initialization in a separate thread"""
+                    import logging
+                    import traceback
+                    from video_servo_interface import (
+                        ensure_output_dir, ensure_audio_permissions, select_audio_device, 
+                        AudioRecorder, MediaTimestampGenerator, SynchronizedMediaHandler,
+                        CONFIG, pixy, suppress_pixy_output, PID_Controller, init_pixy_with_suppression,
+                        PIXY_RCS_CENTER_POSITION, movement_state
+                    )
+                    import time
+                    import asyncio
+                    
+                    try:
+                        # If we have pre-initialized components, use them
+                        if self.handler.servo_components:
+                            logging.info("Using pre-initialized components")
+                            self.servo_components = self.handler.servo_components
+                            
+                            # Signal that initialization is complete
+                            loop = asyncio.new_event_loop()
+                            asyncio.set_event_loop(loop)
+                            loop.run_until_complete(self._set_init_complete())
+                            return
+                        
+                        # Otherwise, proceed with normal initialization
+                        logging.info("No pre-initialized components found, initializing devices...")
+                        
+                        # Create a dict to store all components
+                        components = {}
+                        
+                        # Ensure output directory exists
+                        ensure_output_dir()
+                        
+                        # Initialize audio component early to avoid permission issues
+                        audio_recorder = None
+                        if CONFIG.get('audio', {}).get('enabled', True):
+                            try:
+                                ensure_audio_permissions()
+                                audio_device = select_audio_device(CONFIG)
+                                
+                                # Update audio config with selected device
+                                if audio_device is not None:
+                                    CONFIG['audio']['device_index'] = audio_device
+                                
+                                audio_recorder = AudioRecorder(CONFIG)
+                                logging.info(f"Audio recorder initialized with device {audio_device}")
+                                components['audio_recorder'] = audio_recorder
+                            except Exception as e:
+                                logging.error(f"Error initializing audio: {e}")
+                                logging.error(traceback.format_exc())
+                                audio_recorder = None
+                        
+                        # Initialize timestamp generator
+                        timestamp_gen = MediaTimestampGenerator()
+                        synchronized_media = SynchronizedMediaHandler(timestamp_gen)
+                        components['timestamp_gen'] = timestamp_gen
+                        components['synchronized_media'] = synchronized_media
+                        
+                        # Explicitly check for audio permissions BEFORE any Pixy2 initialization
+                        if CONFIG.get('audio', {}).get('enabled', False):
+                            ensure_audio_permissions()
+                        
+                        # Disable debug output from Pixy2
+                        pixy.set_debug(False)
+                        
+                        # Initialize Pixy2 with all debug suppressed
+                        init_result = init_pixy_with_suppression()
+                        if init_result < 0:
+                            self.app.call_from_thread(
+                                self._handle_init_error, 
+                                f"Failed to initialize Pixy2 (code: {init_result})"
+                            )
+                            return
+                            
+                        # Switch to video mode
+                        with suppress_pixy_output():
+                            prog_result = pixy.change_prog("video")
+                        if prog_result < 0:
+                            self.app.call_from_thread(
+                                self._handle_init_error, 
+                                f"Failed to switch to video mode (code: {prog_result})"
+                            )
+                            return
+                            
+                        # Stop current program to allow raw frame capture
+                        with suppress_pixy_output():
+                            pixy.stop()
+                            
+                        # Get frame dimensions
+                        with suppress_pixy_output():
+                            FRAME_WIDTH = pixy.get_raw_frame_width()
+                            FRAME_HEIGHT = pixy.get_raw_frame_height()
+                        components['FRAME_WIDTH'] = FRAME_WIDTH
+                        components['FRAME_HEIGHT'] = FRAME_HEIGHT
+                        
+                        self.app.call_from_thread(
+                            self._update_status,
+                            f"Frame dimensions: {FRAME_WIDTH}x{FRAME_HEIGHT}"
+                        )
+                            
+                        # Allocate raw frame buffer
+                        try:
+                            frame_buffer = pixy.RawFrame(FRAME_WIDTH * FRAME_HEIGHT)
+                            components['frame_buffer'] = frame_buffer
+                        except Exception as e:
+                            self.app.call_from_thread(
+                                self._handle_init_error, 
+                                f"Error allocating raw frame buffer: {str(e)}"
+                            )
+                            return
+                            
+                        # Initialize the PID controllers for pan and tilt
+                        pan_controller = PID_Controller(
+                            CONFIG.get('servo', {}).get('pan_gain', 400),
+                            0, 0, True)
+                        tilt_controller = PID_Controller(
+                            CONFIG.get('servo', {}).get('tilt_gain', 500),
+                            0, 0, True)
+                        
+                        components['pan_controller'] = pan_controller
+                        components['tilt_controller'] = tilt_controller
+                        
+                        # Set initial servo positions
+                        pan_controller.set_target(PIXY_RCS_CENTER_POSITION)
+                        tilt_controller.set_target(PIXY_RCS_CENTER_POSITION)
+                        
+                        # Initialize positions
+                        current_pan = PIXY_RCS_CENTER_POSITION
+                        current_tilt = PIXY_RCS_CENTER_POSITION
+                        target_pan = PIXY_RCS_CENTER_POSITION
+                        target_tilt = PIXY_RCS_CENTER_POSITION
+                        
+                        components['current_pan'] = current_pan
+                        components['current_tilt'] = current_tilt
+                        components['target_pan'] = target_pan
+                        components['target_tilt'] = target_tilt
+                        
+                        # Initialize movement state
+                        movement_state['pan']['last_position'] = current_pan
+                        movement_state['pan']['last_update'] = time.time()
+                        movement_state['tilt']['last_position'] = current_tilt
+                        movement_state['tilt']['last_update'] = time.time()
+                        
+                        # Set initial positions
+                        self.app.call_from_thread(
+                            self._update_status,
+                            "Setting initial servo positions..."
+                        )
+                        
+                        try:
+                            pixy.set_servos(int(current_pan), int(current_tilt))
+                            logging.info("Servos initialized successfully!")
+                        except Exception as e:
+                            self.app.call_from_thread(
+                                self._handle_init_error, 
+                                f"Error: Failed to set initial servo positions: {str(e)}"
+                            )
+                            return
+                            
+                        # Store all components for use in the app
+                        self.servo_components = components
+                        
+                        # Signal that initialization is complete
+                        loop = asyncio.new_event_loop()
+                        asyncio.set_event_loop(loop)
+                        loop.run_until_complete(self._set_init_complete())
+                        
+                    except Exception as e:
+                        logging.error(f"Device initialization thread error: {e}")
+                        logging.error(traceback.format_exc())
+                        self.app.call_from_thread(
+                            self._handle_init_error, 
+                            f"Unexpected error during initialization: {str(e)}"
+                        )
+                
+                async def _set_init_complete(self):
+                    """Helper to set the initialization complete future"""
+                    self.init_complete.set_result(True)
+                
+                def _handle_init_error(self, error_msg):
+                    """Handle initialization errors"""
+                    import logging
+                    logging.error(error_msg)
+                    
+                    # Update status widget with error
+                    status_widget = self.query_one("#status", Static)
+                    status_widget.update(f"ERROR: {error_msg}")
+                
+                def _update_status(self, message):
+                    """Update status from worker thread"""
+                    status_widget = self.query_one("#status", Static)
+                    status_widget.update(message)
+                
+                def setup_key_handlers(self):
+                    """Set up keyboard event handlers"""
+                    import logging
+                    logging.info("Setting up key handlers")
+                    # Key handlers will be auto-registered by Textual
+                
+                def on_key(self, event: events.Key) -> None:
+                    """Handle key press events"""
+                    import logging
+                    import os
+                    import cv2
+                    from datetime import datetime
+                    from video_servo_interface import ensure_output_dir, combine_audio_video, CONFIG
+                    
+                    # Skip if initialization isn't complete or components aren't available
+                    if not hasattr(self, 'init_complete') or not self.init_complete.done() or not self.servo_components:
+                        return
+                    
+                    key = event.key
+                    logging.info(f"Key pressed: {key}")
+                    
+                    # Get components
+                    components = self.servo_components
+                    
+                    # Handle key presses
+                    if key == 'q':
+                        # Quit application
+                        self.running = False  # Stop the capture loop
+                        self.exit()
+                    elif key == 'a':
+                        # Pan left
+                        components['target_pan'] = max(components['target_pan'] - 20, 0)
+                        components['pan_controller'].set_target(components['target_pan'])
+                        self._update_status(f"Pan Left: {components['target_pan']}")
+                    elif key == 'd':
+                        # Pan right
+                        components['target_pan'] = min(components['target_pan'] + 20, 1000)
+                        components['pan_controller'].set_target(components['target_pan'])
+                        self._update_status(f"Pan Right: {components['target_pan']}")
+                    elif key == 'w':
+                        # Tilt up
+                        components['target_tilt'] = max(components['target_tilt'] - 20, 0)
+                        components['tilt_controller'].set_target(components['target_tilt'])
+                        self._update_status(f"Tilt Up: {components['target_tilt']}")
+                    elif key == 's':
+                        # Tilt down
+                        components['target_tilt'] = min(components['target_tilt'] + 20, 1000)
+                        components['tilt_controller'].set_target(components['target_tilt'])
+                        self._update_status(f"Tilt Down: {components['target_tilt']}")
+                    elif key == 'c':
+                        # Center servos
+                        from video_servo_interface import PIXY_RCS_CENTER_POSITION
+                        components['target_pan'] = PIXY_RCS_CENTER_POSITION
+                        components['target_tilt'] = PIXY_RCS_CENTER_POSITION
+                        components['pan_controller'].set_target(components['target_pan'])
+                        components['tilt_controller'].set_target(components['target_tilt'])
+                        self._update_status("Servos centered")
+                    elif key == 'r':
+                        # Toggle recording
+                        self.recording = not self.recording
+                        
+                        # Start new recording
+                        if self.recording:
+                            try:
+                                # Generate timestamps for video and audio
+                                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                                
+                                # Create video file
+                                self.video_path = os.path.join(ensure_output_dir(), f'video_servo_{timestamp}.mp4')
+                                FRAME_WIDTH = components['FRAME_WIDTH']
+                                FRAME_HEIGHT = components['FRAME_HEIGHT']
+                                
+                                self.out = cv2.VideoWriter(
+                                    self.video_path, 
+                                    cv2.VideoWriter_fourcc(*CONFIG['video']['codec']), 
+                                    CONFIG['video']['fps'], 
+                                    (FRAME_WIDTH, FRAME_HEIGHT)
+                                )
+                                
+                                # Reset timestamp generator
+                                if 'timestamp_gen' in components:
+                                    components['timestamp_gen'].reset()
+                                if 'synchronized_media' in components:
+                                    components['synchronized_media'].clear()
+                                
+                                # Start audio recording if available
+                                audio_recorder = components.get('audio_recorder')
+                                if audio_recorder and CONFIG.get('audio', {}).get('enabled', False):
+                                    self.audio_path = os.path.join(ensure_output_dir(), f'audio_servo_{timestamp}.wav')
+                                    audio_recorder.start_recording(self.audio_path)
+                                    self._update_status(f"Started recording to: {os.path.basename(self.video_path)} with audio")
+                                else:
+                                    self._update_status(f"Started recording to: {os.path.basename(self.video_path)}")
+                            except Exception as e:
+                                logging.error(f"Error starting recording: {e}")
+                                self._update_status(f"Error starting recording: {str(e)}")
+                                self.recording = False
+                        else:
+                            # Stop recording
+                            try:
+                                if self.out:
+                                    self.out.release()
+                                
+                                # Stop audio recording if available
+                                audio_recorder = components.get('audio_recorder')
+                                if audio_recorder and audio_recorder.is_recording:
+                                    audio_recorder.stop_recording()
+                                    
+                                    # Check audio file and combine
+                                    if self.audio_path and os.path.exists(self.audio_path):
+                                        audio_size = os.path.getsize(self.audio_path)
+                                        self._update_status(f"Audio file created: {os.path.basename(self.audio_path)} ({audio_size} bytes)")
+                                        
+                                        # Combine audio and video
+                                        combined_path = combine_audio_video(self.video_path, self.audio_path)
+                                        if combined_path:
+                                            self._update_status(f"Created combined video with audio: {os.path.basename(combined_path)}")
+                                            
+                                            # Clean up original files based on config
+                                            if not CONFIG.get('debug', {}).get('keep_audio_files', False):
+                                                try:
+                                                    os.remove(self.audio_path)
+                                                    os.remove(self.video_path)
+                                                except Exception as e:
+                                                    logging.error(f"Could not clean up original files: {e}")
+                                    else:
+                                        self._update_status(f"WARNING: Audio file not found after recording")
+                                
+                                self._update_status(f"Stopped recording: {os.path.basename(self.video_path) if self.video_path else 'unknown'}")
+                            except Exception as e:
+                                logging.error(f"Error stopping recording: {e}")
+                                self._update_status(f"Error stopping recording: {str(e)}")
+                    elif key == 'p':
+                        # Toggle preview mode
+                        if self.handler:
+                            # Cycle through modes: normal -> terminal -> off -> normal
+                            modes = ["normal", "terminal", "off"]
+                            current_mode = self.handler.preview_mode
+                            
+                            try:
+                                current_idx = modes.index(current_mode)
+                                next_idx = (current_idx + 1) % len(modes)
+                                next_mode = modes[next_idx]
+                            except ValueError:
+                                next_mode = modes[0]
+                                
+                            self.handler.set_preview_mode(next_mode)
+                            self._update_status(f"Preview mode: {next_mode}")
+                
                 def handle_exception(self, exception: Exception) -> None:
                     """Override to handle exceptions more gracefully"""
                     import logging
@@ -230,10 +638,10 @@ class TextualTerminalHandler:
                         self.app = self.AppClass()
                         self.app.handler = self
                         
-                        # Instead of running in a separate thread, we'll run it directly
-                        # This avoids signal handling issues
+                        # Run the app in the main thread - this will block until app exits
                         self.app.run()
                         
+                        self.interface_shown = True
                     except Exception as e:
                         logging.error(f"Error creating or running Textual app: {e}")
                         import traceback
@@ -525,3 +933,163 @@ class TextualTerminalHandler:
             except Exception as e:
                 import logging
                 logging.error(f"Inactive preview render error: {str(e)}") 
+
+    def start_capture_loop(self):
+        """Start the main capture and control loop in a worker"""
+        import logging
+        import threading
+        
+        # Flag to control the loop
+        self.running = True
+        
+        # Start the capture loop in a separate thread
+        self.capture_thread = threading.Thread(target=self._capture_loop)
+        self.capture_thread.daemon = True
+        self.capture_thread.start()
+        
+        logging.info("Capture loop started")
+    
+    def _capture_loop(self):
+        """Main capture and control loop running in a separate thread"""
+        import logging
+        import time
+        import cv2
+        import numpy as np
+        from video_servo_interface import pixy, suppress_pixy_output, CONFIG
+        
+        try:
+            # Skip if components aren't available yet
+            if not hasattr(self, 'servo_components') or not self.servo_components:
+                logging.error("Cannot start capture loop - servo components not initialized")
+                return
+            
+            # Unpack components
+            components = self.servo_components
+            frame_buffer = components['frame_buffer']
+            FRAME_WIDTH = components['FRAME_WIDTH']
+            FRAME_HEIGHT = components['FRAME_HEIGHT']
+            pan_controller = components['pan_controller']
+            tilt_controller = components['tilt_controller']
+            
+            # Initialize loop variables
+            last_update = time.time()
+            frames_processed = 0
+            frame_times = []
+            
+            # Main capture loop
+            while self.running:
+                loop_start = time.time()
+                
+                # Capture a raw frame
+                try:
+                    with suppress_pixy_output():
+                        frame_result = pixy.get_raw_frame(frame_buffer)
+                        
+                    if frame_result < 0:
+                        logging.error(f"Error getting raw frame: {frame_result}")
+                        time.sleep(0.01)  # Short delay before retry
+                        continue
+                    
+                    # Convert raw frame to NumPy array and reshape to 2D
+                    frame_np = np.frombuffer(frame_buffer, dtype=np.uint8)
+                    frame_np = frame_np[:FRAME_WIDTH * FRAME_HEIGHT].reshape((FRAME_HEIGHT, FRAME_WIDTH))
+                    
+                    # Convert to RGB format (repeat the grayscale channel for RGB)
+                    frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
+                    
+                    # Optionally apply processing like color mapping
+                    # This could be customized based on CONFIG settings
+                    if CONFIG.get('video', {}).get('color_map', False):
+                        frame_rgb = cv2.applyColorMap(frame_np, cv2.COLORMAP_JET)
+                    
+                    # Process servo control (update servo positions)
+                    current_pan = components['current_pan']
+                    current_tilt = components['current_tilt']
+                    target_pan = components['target_pan']
+                    target_tilt = components['target_tilt']
+                    
+                    # Calculate new servo positions using PID controllers
+                    new_pan = int(pan_controller.update())
+                    new_tilt = int(tilt_controller.update())
+                    
+                    # Update positions if they've changed
+                    if new_pan != current_pan or new_tilt != current_tilt:
+                        try:
+                            with suppress_pixy_output():
+                                pixy.set_servos(new_pan, new_tilt)
+                            
+                            # Update stored positions
+                            components['current_pan'] = new_pan
+                            components['current_tilt'] = new_tilt
+                            
+                            # Update movement state
+                            from video_servo_interface import movement_state
+                            movement_state['pan']['last_position'] = new_pan
+                            movement_state['pan']['last_update'] = time.time()
+                            movement_state['tilt']['last_position'] = new_tilt
+                            movement_state['tilt']['last_update'] = time.time()
+                        except Exception as e:
+                            logging.error(f"Error setting servo positions: {e}")
+                    
+                    # Update displayed frame
+                    if self.handler and self.handler.preview_mode == "terminal":
+                        # Prepare status lines for display
+                        status_lines = [
+                            f"Pan: {new_pan}/1000 (target: {target_pan})",
+                            f"Tilt: {new_tilt}/1000 (target: {target_tilt})",
+                            f"FPS: {1.0 / max(0.001, time.time() - last_update):.1f}",
+                            f"Recording: {'Yes' if self.recording else 'No'}"
+                        ]
+                        
+                        # Use handler's render_preview method to update UI
+                        self.app.call_from_thread(
+                            self.handler.render_preview,
+                            frame_rgb,
+                            status_lines
+                        )
+                    
+                    # Handle recording if active
+                    if self.recording and self.out:
+                        self.out.write(frame_rgb)
+                    
+                    # Track frame rate
+                    frames_processed += 1
+                    current_time = time.time()
+                    frame_time = current_time - last_update
+                    frame_times.append(frame_time)
+                    
+                    # Keep only the last 30 frames for FPS calculation
+                    if len(frame_times) > 30:
+                        frame_times.pop(0)
+                        
+                    # Calculate average FPS every 10 frames
+                    if frames_processed % 10 == 0:
+                        avg_time = sum(frame_times) / len(frame_times)
+                        fps = 1.0 / max(0.001, avg_time)
+                        self.app.call_from_thread(
+                            self._update_status,
+                            f"FPS: {fps:.1f}, Pan: {new_pan}, Tilt: {new_tilt}"
+                        )
+                    
+                    # Update timing variables
+                    last_update = current_time
+                    
+                    # Add a short sleep if we're processing too fast
+                    elapsed = time.time() - loop_start
+                    if elapsed < 0.01:  # Target up to 100 FPS max
+                        time.sleep(0.01 - elapsed)
+                    
+                except Exception as e:
+                    logging.error(f"Error in capture loop: {e}")
+                    import traceback
+                    logging.error(traceback.format_exc())
+                    time.sleep(0.1)  # Short delay before retry
+        
+        except Exception as e:
+            logging.error(f"Fatal error in capture loop: {e}")
+            import traceback
+            logging.error(traceback.format_exc())
+            self.app.call_from_thread(
+                self._update_status,
+                f"ERROR: Capture loop failed: {str(e)}"
+            ) 
