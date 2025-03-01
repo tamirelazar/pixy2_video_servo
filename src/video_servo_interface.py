@@ -1347,12 +1347,42 @@ def restore_terminal(fd, old_settings):
 
 def bayer_to_rgb(bayer_frame, width, height):
     """Convert Bayer BGGR format to RGB"""
-    ptr = int(bayer_frame.cast())
-    buf = (c_uint8 * (width * height)).from_address(ptr)
-    bayer_data = np.frombuffer(buf, dtype=np.uint8, count=width * height)
-    bayer = bayer_data.reshape((height, width))
-    rgb = cv2.cvtColor(bayer, cv2.COLOR_BayerBG2RGB)
-    return rgb
+    try:
+        # First check if frame_buffer is a RawFrame object with __getitem__ and cast attributes
+        if hasattr(bayer_frame, '__getitem__') and hasattr(bayer_frame, 'cast'):
+            # Use manual iteration for RawFrame type
+            try:
+                # Create a numpy array and copy data from RawFrame
+                frame_size = width * height
+                bayer_data = np.zeros(frame_size, dtype=np.uint8)
+                for i in range(min(frame_size, len(bayer_data))):
+                    try:
+                        bayer_data[i] = bayer_frame[i]
+                    except Exception as e:
+                        logging.error(f"Error accessing RawFrame at index {i}: {e}")
+                        break
+            except Exception as e:
+                logging.error(f"Error iterating through RawFrame: {e}")
+                # Fallback to direct conversion
+                ptr = int(bayer_frame.cast())
+                buf = (c_uint8 * (width * height)).from_address(ptr)
+                bayer_data = np.frombuffer(buf, dtype=np.uint8, count=width * height)
+        else:
+            # Standard handling for regular buffer
+            ptr = int(bayer_frame.cast())
+            buf = (c_uint8 * (width * height)).from_address(ptr)
+            bayer_data = np.frombuffer(buf, dtype=np.uint8, count=width * height)
+        
+        # Reshape and convert to RGB
+        bayer = bayer_data.reshape((height, width))
+        rgb = cv2.cvtColor(bayer, cv2.COLOR_BayerBG2RGB)
+        return rgb
+    except Exception as e:
+        logging.error(f"Error in bayer_to_rgb conversion: {e}")
+        import traceback
+        logging.error(traceback.format_exc())
+        # Return a blank RGB image as fallback
+        return np.zeros((height, width, 3), dtype=np.uint8)
 
 def validate_performance(stats):
     """

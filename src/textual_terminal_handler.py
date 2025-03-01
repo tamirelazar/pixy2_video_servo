@@ -7,6 +7,7 @@ import cv2
 import climage
 import threading
 import time
+import traceback
 from textual.app import App
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Static, Header, Footer, Label
@@ -44,7 +45,13 @@ class PreviewWidget(Static):
     
     def render(self):
         """Render the current frame."""
+        import logging
+        logging.info(f"=== PREVIEW WIDGET RENDER ===")
+        logging.info(f"Preview mode: {self.preview_mode}")
+        logging.info(f"Frame is None: {self.frame is None}")
+        
         if self.frame is None or self.preview_mode == "off":
+            logging.info("No frame or preview mode off - returning empty panel")
             return Panel(
                 Align.center("[No preview available]", vertical="middle"),
                 title="Preview",
@@ -53,6 +60,7 @@ class PreviewWidget(Static):
         
         if self.preview_mode == "terminal":
             try:
+                logging.info("Converting frame to RGB for terminal display")
                 # Convert frame to RGB
                 rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
                 
@@ -61,34 +69,45 @@ class PreviewWidget(Static):
                     term_width, term_height = os.get_terminal_size()
                     width = min(60, term_width - 20)
                     height = min(30, term_height - 15)
-                except (OSError, AttributeError):
+                    # Ensure height is even when using Unicode mode
+                    if height % 2 != 0:
+                        height += 1
+                    logging.info(f"Terminal size: {term_width}x{term_height}, using preview size: {width}x{height}")
+                except (OSError, AttributeError) as size_err:
                     # Fallback if terminal size can't be determined
-                    width, height = 40, 20
+                    width, height = 40, 20  # Ensure default is even
+                    logging.info(f"Error getting terminal size: {size_err}, using fallback size: {width}x{height}")
                 
                 # Resize the frame
+                logging.info(f"Original frame shape: {self.frame.shape}")
                 resized_frame = cv2.resize(rgb_frame, (width, height))
+                logging.info(f"Resized frame shape: {resized_frame.shape}")
                 
                 # Convert to ASCII/ANSI art
+                logging.info("Converting to terminal image with climage")
                 output_str = climage.convert_array(
                     resized_frame,
                     is_unicode=True,
-                    is_8color=False,
                     is_256color=True,
                     is_truecolor=False
                 )
                 
+                logging.info(f"Output string length: {len(output_str) if output_str else 0}")
                 return Panel(
                     output_str,
                     title="Preview",
                     border_style="green"
                 )
             except Exception as e:
+                logging.error(f"Error in terminal preview rendering: {str(e)}")
+                logging.error(f"Error details: {traceback.format_exc()}")
                 return Panel(
                     f"Error rendering preview: {str(e)}",
                     title="Preview Error",
                     border_style="red"
                 )
         else:
+            logging.info(f"Unsupported preview mode: {self.preview_mode}")
             return Panel(
                 Align.center(f"Preview mode: {self.preview_mode}", vertical="middle"),
                 title="Preview",
@@ -258,6 +277,20 @@ class ServoApp(App):
         # Update status to show initialization
         self.query_one(StatusWidget).update_status(["Initializing components..."])
         
+        # Log component information for debugging
+        import logging
+        logging.info(f"Components available: {list(self.components.keys())}")
+        
+        if 'frame_buffer' in self.components:
+            logging.info("Frame buffer found in components")
+        else:
+            logging.warning("No frame buffer in components!")
+        
+        if 'pan_controller' in self.components and 'tilt_controller' in self.components:
+            logging.info("Servo controllers found in components")
+        else:
+            logging.warning("Servo controllers missing from components!")
+        
         # Start a background worker to handle servo updates
         self.start_capture_loop()
     
@@ -356,8 +389,41 @@ class ServoApp(App):
                                 continue
                             
                             # Convert raw frame to NumPy array and reshape to 2D
-                            frame_np = np.frombuffer(frame_buffer, dtype=np.uint8)
-                            frame_np = frame_np[:FRAME_WIDTH * FRAME_HEIGHT].reshape((FRAME_HEIGHT, FRAME_WIDTH))
+                            try:
+                                # Check if frame_buffer is a RawFrame from pixy
+                                if hasattr(frame_buffer, '__getitem__') and hasattr(frame_buffer, 'cast'):
+                                    logging.debug("Converting RawFrame using manual iteration")
+                                    # Try to get frame dimensions
+                                    try:
+                                        width = pixy.get_raw_frame_width()
+                                        height = pixy.get_raw_frame_height()
+                                        frame_size = width * height
+                                        logging.debug(f"Frame dimensions from pixy: {width}x{height}")
+                                    except Exception as e:
+                                        logging.debug(f"Error getting dimensions from pixy: {e}, using defaults")
+                                        frame_size = FRAME_WIDTH * FRAME_HEIGHT
+                                    
+                                    # Create a numpy array and copy data from RawFrame
+                                    frame_np = np.zeros(frame_size, dtype=np.uint8)
+                                    for i in range(min(frame_size, len(frame_np))):
+                                        try:
+                                            frame_np[i] = frame_buffer[i]
+                                        except Exception as e:
+                                            logging.error(f"Error accessing RawFrame at index {i}: {e}")
+                                            break
+                                else:
+                                    # Fallback to direct conversion
+                                    logging.debug("Attempting direct buffer conversion")
+                                    frame_np = np.frombuffer(frame_buffer, dtype=np.uint8)
+                                
+                                # Reshape to 2D
+                                frame_np = frame_np[:FRAME_WIDTH * FRAME_HEIGHT].reshape((FRAME_HEIGHT, FRAME_WIDTH))
+                            except Exception as e:
+                                logging.error(f"Error converting frame buffer: {e}")
+                                logging.error(f"Frame buffer type: {type(frame_buffer)}")
+                                logging.error(f"Frame buffer attributes: {dir(frame_buffer)}")
+                                time.sleep(0.1)  # Short delay before retry
+                                continue
                             
                             # Convert to RGB format (repeat the grayscale channel for RGB)
                             frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
@@ -691,6 +757,9 @@ class TextualTerminalHandler:
         import logging
         self.log_file_name = log_file  # Store for later use
         
+        # Debug components before showing interface
+        self.debug_components()
+        
         if not self.interface_shown and not self._suppress_output:
             try:
                 if self.AppClass:
@@ -894,4 +963,39 @@ class TextualTerminalHandler:
                         logging.error(f"Error updating inactive status: {str(e)}")
             except Exception as e:
                 import logging
-                logging.error(f"Inactive preview render error: {str(e)}") 
+                logging.error(f"Inactive preview render error: {str(e)}")
+
+    def debug_components(self):
+        """Log debug information about available components."""
+        import logging
+        
+        logging.info("=== TextualTerminalHandler Debug Info ===")
+        logging.info(f"Interface shown: {self.interface_shown}")
+        logging.info(f"App initialized: {self.app is not None}")
+        logging.info(f"Preview mode: {self.preview_mode}")
+        
+        if hasattr(self, 'app_components'):
+            logging.info(f"Components available: {list(self.app_components.keys())}")
+            
+            if 'frame_buffer' in self.app_components:
+                logging.info("Frame buffer found")
+                
+                # Check if frame buffer is valid
+                try:
+                    frame_buffer = self.app_components['frame_buffer']
+                    buffer_size = len(frame_buffer)
+                    logging.info(f"Frame buffer size: {buffer_size}")
+                except Exception as e:
+                    logging.error(f"Error accessing frame buffer: {e}")
+            
+            if 'pan_controller' in self.app_components:
+                logging.info("Pan controller found")
+                try:
+                    target = self.app_components['pan_controller'].target
+                    logging.info(f"Pan target: {target}")
+                except Exception as e:
+                    logging.error(f"Error accessing pan controller: {e}")
+        else:
+            logging.warning("No app_components available!")
+        
+        logging.info("=======================================") 
