@@ -27,6 +27,7 @@ import platform
 import atexit
 import threading
 import shutil
+import argparse
 
 # Try to import Rich components for UI
 try:
@@ -35,7 +36,14 @@ try:
     from rich.layout import Layout
     RICH_AVAILABLE = True
 except ImportError:
-    RICH_AVAILABLE = True
+    RICH_AVAILABLE = False
+
+# Try to import Textual components for TUI
+try:
+    from textual.app import App
+    TEXTUAL_AVAILABLE = True
+except ImportError:
+    TEXTUAL_AVAILABLE = False
 
 # Import audio recorder module
 from audio_recorder import AudioRecorder, combine_audio_video, select_audio_device
@@ -138,7 +146,9 @@ DEFAULT_CONFIG = {
             "default_level": "low",
             "target_fps": 10,
             "adaptive": True
-        }
+        },
+        "use_textual_ui": False,
+        "performance_mode": False
     },
     "audio": {
         "enabled": True,
@@ -421,7 +431,7 @@ def suppress_stdout_stderr():
         # If there's any stdout content, log it as debug
         if stdout_value:
             logging.debug(stdout_value.strip())
-
+    
 # Create a specialized version for Pixy operations that won't interfere with system permissions
 @contextmanager
 def suppress_pixy_output():
@@ -463,12 +473,37 @@ def suppress_pixy_output():
             logging.debug(stdout_value.strip())
 
 def load_config():
-    """Load configuration from config.json"""
+    """Load configuration settings from config file or use defaults."""
+    # Default configuration with safe/conservative settings
     default_config = {
+        "version": "1.0.0",
+        "debug": {
+            "pid_debug": False,
+            "key_debug": False,
+            "performance_validate": False,
+            "preserve_audio": False,
+            "record_debug_stats": False
+        },
+        "pixy": {
+            "debug": False,
+            "start_program": 0,   # 0 = video, 1 = color tracking
+            "rcs_max_pos": 1000,
+            "rcs_min_pos": 0,
+            "rcs_center_pos": 500
+        },
         "video": {
-            "codec": "mp4v",
-            "fps": 15,
-            "show_preview": "normal",  # Changed from True to "normal"
+            "capture": True,
+            "show_preview": "normal",  # none, terminal, normal
+            "width": 320,
+            "height": 200,
+            "output_scale": 2,
+            "fps": 30,
+            "codec": "mp4v"
+        },
+        "terminal": {
+            "use_rich_ui": False,
+            "use_textual_ui": False,
+            "performance_mode": True
         },
         "audio": {
             "enabled": True,
@@ -653,28 +688,32 @@ def load_config():
                 }
             }
         },
-        "debug": {
-            "log_level": "DEBUG",  # Changed from INFO to DEBUG
-            "show_fps": True,
-            "suppress_pixy_debug": True,
-            "pid_debug": True,     # Enable PID debugging
-            "keep_audio_files": False,  # Clean up audio files after combining
-            "show_sync_info": False  # Add this line for sync info
-        },
         "sync": {
             "buffer_size": 30  # Add this line for sync buffer size
-        },
-        "terminal": {
-            "use_rich_ui": True,  # Use Rich UI instead of standard terminal handler
-            "refresh_rate": 10    # Refresh rate for the Rich UI in frames per second
         }
     }
     
+    # Define an absolute path for the config file
+    config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json')
+    
+    def deep_merge(source, destination):
+        """Deep merge two dictionaries, ensuring all keys are preserved"""
+        for key, value in source.items():
+            if key in destination:
+                if isinstance(value, dict) and isinstance(destination[key], dict):
+                    deep_merge(value, destination[key])
+                else:
+                    # Always take source value if not a dict
+                    destination[key] = value
+            else:
+                # Key not in destination, add it
+                destination[key] = value
+    
     try:
         # Check if config.json exists
-        if os.path.exists('config.json'):
+        if os.path.exists(config_path):
             # Load existing config
-            with open('config.json', 'r') as f:
+            with open(config_path, 'r') as f:
                 loaded_config = json.load(f)
                 
                 # Start with loaded config and merge defaults on top
@@ -683,8 +722,8 @@ def load_config():
                 return merged
         else:
             # Save default config
-            os.makedirs(os.path.dirname('config.json'), exist_ok=True)
-            with open('config.json', 'w') as f:
+            os.makedirs(os.path.dirname(config_path), exist_ok=True)
+            with open(config_path, 'w') as f:
                 json.dump(default_config, f, indent=4)
             return default_config.copy()
     except Exception as e:
@@ -1489,9 +1528,69 @@ def analyze_log_file(log_file_path):
     except Exception as e:
         return f"Error analyzing log file: {str(e)}\n"
 
-def create_terminal_handler(use_rich=False):
+def create_terminal_handler(use_rich=False, use_textual=False):
     """Factory function to create the appropriate terminal handler."""
-    if use_rich and RICH_AVAILABLE:
+    # Check if Textual UI is requested and available
+    if use_textual and TEXTUAL_AVAILABLE:
+        try:
+            from textual_terminal_handler import TextualTerminalHandler
+            logger = logging.getLogger(__name__)
+            logger.info("Using Textual TUI for terminal display")
+            
+            # Create and test the Textual terminal handler
+            textual_handler = TextualTerminalHandler()
+            
+            # Simple functionality test to catch compatibility issues early
+            if hasattr(textual_handler, 'app') and hasattr(textual_handler, 'show_interface'):
+                try:
+                    # Additional check - see if we can create a simple Textual app
+                    from textual.app import App
+                    from textual.widgets import Static
+                    
+                    # Try to start a minimal test app
+                    class SimpleTestApp(App):
+                        def compose(self):
+                            yield Static("Test", id="test")
+                    
+                    # Create an instance but don't run it - just testing initialization
+                    test_app = SimpleTestApp()
+                    
+                    # If we got here, Textual seems to be working
+                    logger.info("Textual environment check passed")
+                    
+                    return textual_handler
+                except Exception as e:
+                    # Textual environment issue
+                    logger.warning(f"Textual environment check failed: {str(e)}")
+                    logger.warning("This may indicate incompatibility with your terminal")
+                    logger.warning("Falling back to alternative UI")
+                    
+                    # Fall back to Rich if available
+                    if use_rich and RICH_AVAILABLE:
+                        logger.info("Falling back to Rich UI")
+                        return create_terminal_handler(use_rich=True, use_textual=False)
+                    else:
+                        return TerminalHandler()
+            else:
+                logger.warning("Textual terminal handler created but missing expected attributes")
+                # Fall back to Rich if available, otherwise standard
+                if use_rich and RICH_AVAILABLE:
+                    logger.info("Falling back to Rich UI")
+                    return create_terminal_handler(use_rich=True, use_textual=False)
+                else:
+                    return TerminalHandler()
+                
+        except Exception as e:
+            # Fall back to Rich UI or standard terminal handler if there are any issues with Textual
+            logging.warning(f"Textual UI initialization failed: {str(e)}, falling back to alternative")
+            if use_rich and RICH_AVAILABLE:
+                logger.info("Falling back to Rich UI")
+                return create_terminal_handler(use_rich=True, use_textual=False)
+            else:
+                return TerminalHandler()
+    
+    # Check if Rich UI is requested and available
+    elif use_rich and RICH_AVAILABLE:
         try:
             from rich_terminal_handler import RichTerminalHandler
             logger = logging.getLogger(__name__)
@@ -1512,220 +1611,218 @@ def create_terminal_handler(use_rich=False):
             logging.warning(f"Rich UI initialization failed: {str(e)}, falling back to standard terminal handler")
             return TerminalHandler()
     else:
-        if use_rich and RICH_AVAILABLE:
-            logging.info("Rich UI requested but not available, using standard terminal handler")
-        else:
-            logging.info("Using standard terminal handler")
+        # Status messages for when UI frameworks are not available
+        if use_textual and not TEXTUAL_AVAILABLE:
+            logging.info("Textual TUI requested but not available")
+            if use_rich and RICH_AVAILABLE:
+                logging.info("Falling back to Rich UI")
+                return create_terminal_handler(use_rich=True, use_textual=False)
+        elif use_rich and not RICH_AVAILABLE:
+            logging.info("Rich UI requested but not available")
+        
+        logging.info("Using standard terminal handler")
         return TerminalHandler()
 
-def setup_logging():
-    """Setup logging and create terminal handler for the interface"""
-    
-    # Get the timestamp for the log filename
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    
-    # Create logs directory if it doesn't exist
-    if not os.path.exists('logs'):
-        os.makedirs('logs')
+# Simple terminal handler for basic functionality
+class TerminalHandler:
+    def __init__(self):
+        self.status_line = ""
+        self.interface_shown = False
+        self._suppress_output = False
+        self.last_preview_frame = None
+        self.preview_mode = "normal"
+        self.performance_mode = CONFIG.get('terminal', {}).get('performance_mode', False)
         
-    # Create log file with timestamp
-    log_file = os.path.join('logs', f'video_servo_{timestamp}.log')
+    def suppress_output(self, suppress=True):
+        """Temporarily suppress output"""
+        self._suppress_output = suppress
+        
+    def set_performance_mode(self, enabled=True):
+        """Set performance mode (minimal terminal output)"""
+        self.performance_mode = enabled
+        
+    def clear_screen(self):
+        """Clear the terminal screen"""
+        if not self._suppress_output and not self.performance_mode:
+            print('\033[2J\033[H', end='', flush=True)  # Clear screen and move cursor to home
+        self.interface_shown = False
+        
+    def show_interface(self, log_file):
+        """Show the initial interface"""
+        if not self.interface_shown and not self._suppress_output and not self.performance_mode:
+            self.clear_screen()
+            lines = [
+                "\r=== Pixy2 Video Servo Control ===",
+                f"\rSession log: {os.path.basename(log_file)}",
+                "\r",
+                "\rControls (work in both terminal and video window):",
+                "\r  a/d : Pan left/right",
+                "\r  w/s : Tilt up/down", 
+                "\r  c   : Center servos",
+                "\r  r   : Toggle recording",
+                "\r  p   : Toggle preview (normal > terminal > off)",
+                "\r  q   : Quit",
+                "\r",
+                "\rStatus:"
+            ]
+            print('\n'.join(lines), flush=True)
+            self.interface_shown = True
+            
+    def update_status(self, status):
+        """Update the status line"""
+        if not self._suppress_output and not self.performance_mode:
+            if self.status_line:
+                # Move up one line, to left margin, and clear line
+                print('\033[F\r\033[K', end='', flush=True)
+            print('\r' + status, flush=True)
+            self.status_line = status
+        
+    def show_message(self, message):
+        """Show a temporary message below the status line"""
+        if not self._suppress_output and not self.performance_mode:
+            # Save cursor position, move up one line, clear to end of line, show message, restore cursor
+            print(f'\033[s\033[F\r\033[K{message}\033[u', end='', flush=True)
+        elif not self.performance_mode:
+            print('\r' + message, flush=True)
+        
+    def set_preview_mode(self, mode):
+        """Set the current preview mode: 'normal', 'terminal', or 'off'"""
+        self.preview_mode = mode
+        # Mark interface as needing refresh when changing modes
+        self.interface_shown = False
+        
+    def render_preview(self, frame, status_lines):
+        """Render a preview of the frame in the terminal"""
+        # Don't render if preview is disabled or output is suppressed
+        if self.preview_mode == "off" or self._suppress_output or self.performance_mode:
+            return
+
+        # Skip rendering if no frame is available
+        if frame is None:
+            return
+            
+        self.last_preview_frame = frame
+        
+        # For raw terminal preview, we use ASCII art
+        if self.preview_mode == "terminal":
+            # Don't display preview unless we're in terminal preview mode
+            # Convert the frame to grayscale (average all RGB channels)
+            if len(frame.shape) == 3:  # Color image with multiple channels
+                gray = np.mean(frame, axis=2).astype(np.uint8)
+            else:
+                gray = frame
+            
+            # Use nearest-neighbor interpolation for predictable downscaling
+            if hasattr(cv2, 'INTER_NEAREST'):
+                interpolation = cv2.INTER_NEAREST
+            else:
+                # Fall back to default if INTER_NEAREST not available
+                interpolation = cv2.INTER_LINEAR
+            
+            # Resize to terminal-friendly dimensions
+            # Note: Linux terminal is usually 80x24, adjust as needed
+            width = 80
+            height = 24
+            
+            # Save cursor position
+            print('\033[s', end='', flush=True)
+            
+            # Clear space for display - print blank lines
+            print('\n\n', end='', flush=True)  # Space for preview
+            
+            try:
+                # Resize image for terminal display
+                resized = cv2.resize(gray, (width, height), interpolation=interpolation)
+                
+                # Define ASCII chars for intensity representation (from dark to bright)
+                # '@' is a dense character, ' ' is an empty character
+                # Reduced character set for better contrast
+                chars = " .:-=+*#%@"
+                
+                # Skip some lines for the preview
+                for _ in range(5):
+                    print()
+                
+                # Calculate the character index for each pixel and display
+                for row in resized:
+                    line = ''.join(chars[min(int(pixel // (256 // len(chars))), len(chars) - 1)] for pixel in row)
+                    print(line, flush=True)
+            except Exception as e:
+                logging.error(f"Error rendering terminal preview: {str(e)}")
+            
+            # Restore cursor position
+            print('\033[u', end='', flush=True)
+        elif self.preview_mode == "normal":
+            # For graphical preview, we'd need to use a window manager
+            # or display through PIL/OpenCV windows, which is handled elsewhere
+            pass
+
+def setup_logging():
+    """Configure logging to write to file without terminal display."""
+    # Ensure output directories exist
+    ensure_output_dir()
     
-    # Configure logging
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-        filename=log_file,
-        filemode='w'
+    # Generate a timestamp for the log file
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    log_file = f"output/servo_log_{timestamp}.log"
+    
+    # Configure root logger
+    root_logger = logging.getLogger()
+    
+    # Remove any existing handlers (prevent duplicate outputs)
+    for handler in root_logger.handlers[:]:
+        root_logger.removeHandler(handler)
+    
+    root_logger.setLevel(logging.DEBUG)
+    
+    # Create file handler for detailed logging
+    file_handler = logging.FileHandler(log_file)
+    file_handler.setLevel(logging.DEBUG)
+    
+    # Create formatters
+    detailed_formatter = logging.Formatter(
+        '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
     )
     
-    # Create console handler for terminal output
-    console = logging.StreamHandler()
-    console.setLevel(logging.INFO)
+    # Set formatters
+    file_handler.setFormatter(detailed_formatter)
     
-    # Add the Pixy2 debug filter to the console handler
-    class Pixy2DebugFilter(logging.Filter):
-        def filter(self, record):
-            # Filter out Pixy2 debug messages that match specific patterns
-            msg = record.getMessage()
-            return not (
-                msg.startswith("pixy.") or 
-                "pixy_wrapper_" in msg or
-                "pixy.command" in msg or
-                "pixy.m_link.send" in msg
-            )
-            
-    console.addFilter(Pixy2DebugFilter())
+    # Add file handler to root logger (all logs go to file)
+    root_logger.addHandler(file_handler)
     
-    # Add console handler to root logger
-    logging.getLogger('').addHandler(console)
+    # Apply the Pixy2 debug filter to the file handler
+    pixy_filter = Pixy2DebugFilter()
+    file_handler.addFilter(pixy_filter)
     
-    # Create terminal handler class
-    class TerminalHandler:
-        def __init__(self):
-            self.status_line = ""
-            self.interface_shown = False
-            self._suppress_output = False
-            self.last_preview_frame = None
-            self.preview_mode = "normal"
-            
-        def suppress_output(self, suppress=True):
-            """Temporarily suppress output"""
-            self._suppress_output = suppress
-            
-        def clear_screen(self):
-            """Clear the terminal screen"""
-            if not self._suppress_output:
-                print('\033[2J\033[H', end='', flush=True)  # Clear screen and move cursor to home
-            self.interface_shown = False
-            
-        def show_interface(self, log_file):
-            """Show the initial interface"""
-            if not self.interface_shown and not self._suppress_output:
-                self.clear_screen()
-                lines = [
-                    "\r=== Pixy2 Video Servo Control ===",
-                    f"\rSession log: {os.path.basename(log_file)}",
-                    "\r",
-                    "\rControls (work in both terminal and video window):",
-                    "\r  a/d : Pan left/right",
-                    "\r  w/s : Tilt up/down", 
-                    "\r  c   : Center servos",
-                    "\r  r   : Toggle recording",
-                    "\r  p   : Toggle preview (normal > terminal > off)",
-                    "\r  q   : Quit",
-                    "\r",
-                    "\rStatus:"
-                ]
-                print('\n'.join(lines), flush=True)
-                self.interface_shown = True
-                
-        def update_status(self, status):
-            """Update the status line"""
-            if not self._suppress_output:
-                if self.status_line:
-                    # Move up one line, to left margin, and clear line
-                    print('\033[F\r\033[K', end='', flush=True)
-                print('\r' + status, flush=True)
-                self.status_line = status
-            
-        def show_message(self, message):
-            """Show a temporary message without disturbing status"""
-            if not self._suppress_output:
-                if self.status_line:
-                    # Save cursor, move up and left, clear line, show message, restore position
-                    print(f'\033[s\033[F\r\033[K{message}\033[u', end='', flush=True)
-                else:
-                    print('\r' + message, flush=True)
-                    
-        def set_preview_mode(self, mode):
-            """Set the current preview mode: 'normal', 'terminal', or 'off'"""
-            self.preview_mode = mode
-            # Mark interface as needing refresh when changing modes
-            self.interface_shown = False
-            
-        def render_preview(self, frame, status_lines):
-            """Render preview in terminal without clearing the entire screen"""
-            if not self._suppress_output:
-                # Store the current frame
-                if frame is not None:
-                    self.last_preview_frame = frame.copy()
-                
-                # Only proceed if we're in terminal preview mode and have a frame
-                if self.preview_mode == "terminal" and frame is not None:
-                    # Convert frame to RGB and resize for terminal display
-                    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                    resized_frame = cv2.resize(rgb_frame, (60, 30))  # Smaller size for better performance
-                    
-                    # Convert to ANSI escape codes using climage with optimized settings
-                    output = climage.convert_array(resized_frame, is_unicode=False, is_8color=True, 
-                                                  is_256color=False, is_truecolor=False)
-                    
-                    # Split the output into lines
-                    output_lines = output.split('\n')
-                    
-                    # Save cursor position
-                    print('\033[s', end='', flush=True)
-                    
-                    # Display the preview box without clearing everything
-                    # Move cursor below the interface
-                    print('\n\n', end='', flush=True)
-                    
-                    # Calculate number of lines to display
-                    max_lines = max(len(output_lines), len(status_lines))
-                    
-                    for i in range(max_lines):
-                        line = ""
-                        # Add image line if available
-                        if i < len(output_lines):
-                            line += output_lines[i]
-                        else:
-                            # Add padding to align with image width
-                            line += " " * 60
-                        
-                        # Add status line if available
-                        if i < len(status_lines):
-                            # Add some spacing between image and status
-                            line += "    " + status_lines[i]
-                        
-                        print(line, flush=True)
-                    
-                    # Restore cursor position
-                    print('\033[u', end='', flush=True)
-                
-                elif self.preview_mode in ["normal", "off"] and self.last_preview_frame is not None:
-                    # If not in terminal preview mode but we have a stored frame, show a grayscale version
-                    if self.last_preview_frame is not None:
-                        # Convert to grayscale to indicate inactivity
-                        gray_frame = cv2.cvtColor(self.last_preview_frame, cv2.COLOR_BGR2GRAY)
-                        rgb_gray = cv2.cvtColor(gray_frame, cv2.COLOR_GRAY2RGB)
-                        resized_frame = cv2.resize(rgb_gray, (60, 30))
-                        
-                        # Convert with lower quality for performance
-                        output = climage.convert_array(resized_frame, is_unicode=False, is_8color=True, 
-                                                      is_256color=False, is_truecolor=False)
-                        
-                        # Split the output into lines
-                        output_lines = output.split('\n')
-                        
-                        # Save cursor position
-                        print('\033[s', end='', flush=True)
-                        
-                        # Move cursor below the interface
-                        print('\n\n', end='', flush=True)
-                        
-                        max_lines = max(len(output_lines), len(status_lines))
-                        
-                        for i in range(max_lines):
-                            line = ""
-                            # Add image line if available
-                            if i < len(output_lines):
-                                line += output_lines[i]
-                            else:
-                                line += " " * 60
-                            
-                            # Add status line with inactive indicator
-                            if i < len(status_lines):
-                                if i == 0:
-                                    line += "    " + status_lines[i] + " [INACTIVE]"
-                                else:
-                                    line += "    " + status_lines[i]
-                            
-                            print(line, flush=True)
-                        
-                        # Restore cursor position
-                        print('\033[u', end='', flush=True)
+    # Log system info (only to file, not console)
+    logger = logging.getLogger(__name__)
+    logger.info(f"Starting video servo system - Log file: {log_file}")
+    logger.info(f"Python version: {sys.version}")
+    logger.info(f"Platform: {platform.platform()}")
+    
+    # Use factory function to create terminal handler with CONFIG setting
+    use_rich_ui = CONFIG.get('terminal', {}).get('use_rich_ui', False)
+    use_textual_ui = CONFIG.get('terminal', {}).get('use_textual_ui', False)
+    terminal = create_terminal_handler(use_rich=use_rich_ui, use_textual=use_textual_ui)
     
     # Write initial summary placeholder
     with open(log_file, 'w') as f:
         f.write("### LOG SUMMARY WILL BE INSERTED HERE ###\n\n")
     
-    # Use factory function to create terminal handler with CONFIG setting
-    use_rich_ui = CONFIG.get('terminal', {}).get('use_rich_ui', False)
-    return log_file, create_terminal_handler(use_rich_ui)
+    return log_file, terminal
 
 def finalize_logging(log_file):
-    """Insert summary at the start of the log file"""
+    """Insert summary at the start of the log file and close handlers."""
+    logger = logging.getLogger(__name__)
+    logger.info("Finalizing logging system")
+    
+    # Close all file handlers
+    for handler in logging.getLogger().handlers[:]:
+        if isinstance(handler, logging.FileHandler):
+            handler.flush()
+            handler.close()
+            logging.getLogger().removeHandler(handler)
+    
     if os.path.exists(log_file):
         # Generate summary
         summary = analyze_log_file(log_file)
@@ -1737,6 +1834,8 @@ def finalize_logging(log_file):
         # Write summary and log content
         with open(log_file, 'w') as f:
             f.write(summary + "\n" + log_content)
+    
+    return log_file
 
 def ensure_output_dir():
     """Ensure output directory exists"""
@@ -2379,30 +2478,124 @@ def ensure_audio_permissions():
         return False
 
 def main():
-    """Main entry point for the video servo system"""
-    # Initialize default settings
-    global CONFIG, LOGGING_SET_UP, VELOCITY_SCALE
-    # Default initialization of fps 
-    fps = 0.0
+    """Main entry point for the video servo interface."""
+    import traceback
     
-    # Initialize variables that need to be available in the finally block
-    terminal = None
-    log_file = None
+    global CONFIG, VELOCITY_SCALE
+    
+    # Setup logging first thing
+    log_file, terminal_from_logging = setup_logging()
+    
+    # Set the initial configuration
+    CONFIG = load_config()
+    
+    # Initialize variables that will be used in finally block
     fd = None
     old_settings = None
-    out = None
+    terminal = terminal_from_logging  # Use the terminal from setup_logging
     audio_recorder = None
+    out = None
     audio_path = None
     video_path = None
-    frames_processed = 0
     start_time = time.time()
+    frames_processed = 0
+    recording = False
     
+    # Process command line arguments
+    parser = argparse.ArgumentParser(description="Video Servo Interface")
+    parser.add_argument("--ui", choices=["standard", "rich", "textual"], 
+                        help="Select UI mode (standard, rich, or textual)")
+    args = parser.parse_args()
+    
+    # Update CONFIG based on command line arguments
+    if args.ui:
+        if args.ui == "rich":
+            CONFIG['terminal']['use_rich_ui'] = True
+            CONFIG['terminal']['use_textual_ui'] = False
+        elif args.ui == "textual":
+            CONFIG['terminal']['use_rich_ui'] = False
+            CONFIG['terminal']['use_textual_ui'] = True
+        else:  # standard
+            CONFIG['terminal']['use_rich_ui'] = False
+            CONFIG['terminal']['use_textual_ui'] = False
+
+    # Create the appropriate terminal handler based on configuration
+    use_rich = CONFIG.get('terminal', {}).get('use_rich_ui', False)
+    use_textual = CONFIG.get('terminal', {}).get('use_textual_ui', False)
+    
+    # Create terminal handler with extra error handling for textual UI
+    terminal = None
+    if use_textual:
+        try:
+            terminal = create_terminal_handler(use_rich=False, use_textual=True)
+            if terminal is None:
+                # If textual handler creation fails, fall back to rich
+                logging.warning("Failed to create Textual terminal handler, falling back to Rich")
+                use_textual = False
+                use_rich = True
+                terminal = create_terminal_handler(use_rich=True, use_textual=False)
+        except Exception as e:
+            logging.error(f"Error creating Textual terminal handler: {e}")
+            logging.error(traceback.format_exc())
+            # Fall back to standard terminal
+            use_textual = False
+            use_rich = False
+            terminal = create_terminal_handler(use_rich=False, use_textual=False)
+    elif use_rich:
+        try:
+            terminal = create_terminal_handler(use_rich=True, use_textual=False)
+            if terminal is None:
+                # If rich handler creation fails, fall back to standard
+                logging.warning("Failed to create Rich terminal handler, falling back to standard")
+                use_rich = False
+                terminal = create_terminal_handler(use_rich=False, use_textual=False)
+        except Exception as e:
+            logging.error(f"Error creating Rich terminal handler: {e}")
+            logging.error(traceback.format_exc())
+            # Fall back to standard terminal
+            use_rich = False
+            terminal = create_terminal_handler(use_rich=False, use_textual=False)
+    else:
+        terminal = create_terminal_handler(use_rich=False, use_textual=False)
+    
+    if terminal is None:
+        logging.error("Failed to create terminal handler!")
+        return 1
+    
+    # Initialize logger
+    logger = logging.getLogger(__name__)
+    
+    # Show the initial interface
+    terminal.show_interface(log_file)
+    
+    # Check performance mode
+    terminal.set_performance_mode(CONFIG.get('terminal', {}).get('performance_mode', False))
+
     try:
-        # Setup logging and get terminal handler
-        log_file, terminal = setup_logging()
+        # Ensure output directory exists
+        ensure_output_dir()
         
-        # Store whether we\'re using Rich UI for later reference
-        using_rich_ui = CONFIG.get('terminal', {}).get('use_rich_ui', False)
+        # Initialize audio component early to avoid permission issues
+        audio_recorder = None
+        if CONFIG.get('audio', {}).get('enabled', True):
+            try:
+                ensure_audio_permissions()
+                audio_device = select_audio_device(CONFIG)
+                
+                # Update audio config with selected device
+                if audio_device is not None:
+                    CONFIG['audio']['device_index'] = audio_device
+                
+                audio_recorder = AudioRecorder(CONFIG)
+                logging.info(f"Audio recorder initialized with device {audio_device}")
+            except Exception as e:
+                logging.error(f"Error initializing audio: {e}")
+                logging.error(traceback.format_exc())
+                audio_recorder = None
+        
+        # Initialize timestamp generator
+        timestamp_gen = MediaTimestampGenerator()
+        synchronized_media = SynchronizedMediaHandler(timestamp_gen)
         
         # Explicitly check for audio permissions BEFORE any Pixy2 initialization
         # This ensures the permission dialog can appear if needed
@@ -2435,39 +2628,6 @@ def main():
             FRAME_HEIGHT = pixy.get_raw_frame_height()
         print(f"Frame dimensions: {FRAME_WIDTH}x{FRAME_HEIGHT}")
 
-        # Set recording flag before audio initialization
-        recording = True
-        
-        # Create video writer with timestamped filename
-        fourcc = cv2.VideoWriter_fourcc(*CONFIG['video']['codec'])
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        video_path = os.path.join(ensure_output_dir(), f'video_servo_{timestamp}.mp4')
-        out = cv2.VideoWriter(video_path, fourcc, CONFIG['video']['fps'], (FRAME_WIDTH, FRAME_HEIGHT))
-
-        # Initialize audio recorder if enabled in config
-        audio_recorder = None
-        audio_path = None
-        if CONFIG.get('audio', {}).get('enabled', False):
-            try:
-                # Prompt for device selection only during first run
-                if CONFIG['audio'].get('device_index') is None:
-                    device_index = select_audio_device(CONFIG)
-                    CONFIG['audio']['device_index'] = device_index
-                
-                audio_recorder = AudioRecorder(CONFIG)
-                audio_path = get_audio_path()  # Using the function for consistency
-                
-                # Start audio recording here if recording flag is true
-                if recording and audio_recorder:
-                    audio_recorder.start_recording(audio_path)
-                    print(f"Started recording to: {video_path} with audio: {os.path.basename(audio_path)}")
-                else:
-                    print("Audio recorder initialized but not recording yet")
-                
-            except Exception as e:
-                print(f"Failed to initialize audio recording: {str(e)}")
-                audio_recorder = None
-
         # Allocate raw frame buffer
         try:
             frame_buffer = pixy.RawFrame(FRAME_WIDTH * FRAME_HEIGHT)
@@ -2475,9 +2635,20 @@ def main():
             print(f"Error allocating raw frame buffer: {str(e)}")
             sys.exit(1)
 
-        # Initialize PID controllers
-        pan_controller = PID_Controller(PAN_GAIN, 0, PAN_GAIN, True)
-        tilt_controller = PID_Controller(TILT_GAIN, 0, TILT_GAIN, True)
+        # Initialize the PID controllers for pan and tilt
+        pan_controller = PID_Controller(
+            CONFIG.get('servo', {}).get('pan_gain', 400),
+            0, 0, True)
+        tilt_controller = PID_Controller(
+            CONFIG.get('servo', {}).get('tilt_gain', 500),
+            0, 0, True)
+        
+        # Set initial servo positions
+        pan_controller.set_target(PIXY_RCS_CENTER_POSITION)
+        tilt_controller.set_target(PIXY_RCS_CENTER_POSITION)
+        
+        # Deadband is already configured in the PID_Controller constructor
+        # No need to call set_deadband as it doesn't exist
 
         # Initialize positions
         current_pan = PIXY_RCS_CENTER_POSITION
@@ -2492,38 +2663,32 @@ def main():
         movement_state['tilt']['last_update'] = time.time()
 
         # Set initial positions
-        print("Setting initial servo positions...")
+        logger.info("Setting initial servo positions...")
         try:
             pixy.set_servos(int(current_pan), int(current_tilt))
-            print("Servos initialized successfully!")
+            logger.info("Servos initialized successfully!")
         except Exception as e:
-            print("Error: Failed to set initial servo positions:", str(e))
+            logger.error(f"Error: Failed to set initial servo positions: {str(e)}")
             sys.exit(1)
 
-        print("\nControls:")
-        print("Movement:")
-        print("  a/d : Pan left/right")
-        print("  w/s : Tilt up/down")
-        print("  c   : Center servos")
-        print("\nPresets:")
-        print("  1   : Smooth (slower, precise)")
-        print("  2   : Responsive (quick)")
-        print("  3   : Precise (balanced speed)")
-        print("  4   : Balanced (default)")
-        print("\nSpeed Control:")
-        print("  [   : Decrease velocity scale")
-        print("  ]   : Increase velocity scale")
-        print("\nVideo:")
-        print("  r   : Toggle recording (video + audio)")
-        print("  p   : Toggle preview (normal > terminal [low performance] > off)")
-        print("  q   : Quit")
+        # Log control information instead of printing
+        logger.info("Control scheme initialized:")
+        logger.info("Movement: a/d for pan left/right, w/s for tilt up/down, c to center")
+        logger.info("Presets: 1-4 for different movement profiles")
+        logger.info("Speed: [ to decrease velocity, ] to increase velocity")
+        logger.info("Video: r to toggle recording, p to toggle preview, q to quit")
 
         # Initialize terminal for non-blocking input
-        fd, old_settings = init_terminal()
+        fd = None
+        old_settings = None
+        try:
+            fd, old_settings = init_terminal()
+        except Exception as e:
+            logging.error(f"Error initializing terminal: {str(e)}")
+            logging.error(traceback.format_exc())
 
         last_update = time.time()
         frames_processed = 0
-        start_time = time.time()
         
         # Track which keys were pressed in the previous iteration
         previously_pressed_keys = set()
@@ -2534,6 +2699,12 @@ def main():
         # Initialize timestamp generator and synchronization handler
         timestamp_generator = MediaTimestampGenerator()
         sync_handler = SynchronizedMediaHandler(max_buffer_size=CONFIG.get('sync', {}).get('buffer_size', 30))
+        
+        # Initialize recording variables
+        recording = False
+        audio_path = None
+        video_path = None
+        out = None
         
         # Add function and thread for audio frame synchronization
         def audio_sync_worker():
@@ -2814,7 +2985,7 @@ def main():
                         terminal.render_preview(frame, status_lines)
                         
                         # Only update last_terminal_update if using standard handler
-                        if not using_rich_ui:
+                        if not use_rich_ui:
                             terminal.last_terminal_update = current_time
                 else:  # Off mode - still maintain the interface and render inactive preview if needed
                     # Build status info for potential inactive preview display
@@ -2875,6 +3046,7 @@ def main():
                 new_tilt = tilt_controller.update(tilt_error)
 
                 try:
+                    logger.debug(f"Setting servos to pan={int(new_pan)}, tilt={int(new_tilt)}")
                     with suppress_pixy_output():
                         pixy.set_servos(int(new_pan), int(new_tilt))
                     current_pan = new_pan
@@ -2927,6 +3099,9 @@ def main():
                 print("Error occurred. Check log file for details.")
 
     finally:
+        # Get logger for cleanup operations
+        logger = logging.getLogger(__name__)
+        
         # Cleanup
         if fd is not None and old_settings is not None:
             try:
@@ -2974,19 +3149,24 @@ def main():
         elapsed_time = time.time() - start_time
         fps = frames_processed/elapsed_time if elapsed_time > 0 else 0
         
-        # Suppress all Pixy2-related cleanup operations
-        with suppress_pixy_output():
-            try:
-                # Center the servos before exiting
-                pixy.set_servos(int(PIXY_RCS_CENTER_POSITION), int(PIXY_RCS_CENTER_POSITION))
-                
-                # Resume Pixy2 program
-                pixy.resume()
-                
-                # Small delay to ensure commands are processed
-                time.sleep(0.05)
-            except Exception as e:
-                logging.error(f"Error during Pixy2 cleanup: {str(e)}")
+        # Clean up Pixy2-related resources
+        logger.info("Cleaning up Pixy2 resources")
+        try:
+            # Suppress all Pixy2-related cleanup operations
+            with suppress_pixy_output():
+                try:
+                    # Center the servos before exiting
+                    pixy.set_servos(int(PIXY_RCS_CENTER_POSITION), int(PIXY_RCS_CENTER_POSITION))
+                    
+                    # Resume Pixy2 program
+                    pixy.resume()
+                    
+                    # Small delay to ensure commands are processed
+                    time.sleep(0.05)
+                except Exception as e:
+                    logging.error(f"Error during Pixy2 cleanup: {str(e)}")
+        except Exception as e:
+            logging.error(f"Error during Pixy2 cleanup: {str(e)}")
 
         # Restore terminal (second attempt in case the first failed)
         if fd is not None and old_settings is not None:
@@ -3048,6 +3228,33 @@ def get_synchronized_media():
     
     # Use audio timestamp as the reference
     return sync_quality, frame, audio_data, audio_timestamp
+
+class Pixy2DebugFilter(logging.Filter):
+    def filter(self, record):
+        # Filter out Pixy2 debug messages that match specific patterns
+        if record.name == "Pixy2":
+            return False
+        
+        # Also filter out high-frequency debug messages from main module
+        if record.levelname == "DEBUG" and record.name == "__main__":
+            message = record.getMessage()
+            # Filter out servo position updates, frame gets, and other high-frequency messages
+            filtered_patterns = [
+                "Setting servos to pan=",
+                "Getting raw frame from Pixy2",
+                "Frame dimensions",
+                "Got frame of size"
+            ]
+            for pattern in filtered_patterns:
+                if pattern in message:
+                    return False
+            
+        # Filter out status messages from root logger if they include FPS updates
+        if record.name == "root" and "Status - Pan:" in record.getMessage():
+            return False
+            
+        # Allow all other messages
+        return True
 
 if __name__ == "__main__":
     main() 
