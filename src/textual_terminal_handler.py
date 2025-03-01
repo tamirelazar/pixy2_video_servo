@@ -230,51 +230,14 @@ class TextualTerminalHandler:
                         self.app = self.AppClass()
                         self.app.handler = self
                         
-                        # Start the app in a separate thread to not block the main thread
-                        def run_app():
-                            try:
-                                self.app.run()
-                            except Exception as e:
-                                logging.error(f"Textual app execution error: {str(e)}")
-                                import traceback
-                                logging.error(traceback.format_exc())
+                        # Instead of running in a separate thread, we'll run it directly
+                        # This avoids signal handling issues
+                        self.app.run()
                         
-                        app_thread = threading.Thread(target=run_app, daemon=True)
-                        app_thread.start()
-                        
-                        # Give the app more time to start and fully initialize
-                        time.sleep(0.5)
                     except Exception as e:
                         logging.error(f"Error creating or running Textual app: {e}")
                         import traceback
                         logging.error(traceback.format_exc())
-                        return
-                
-                # Add a retry mechanism for widget queries
-                def query_widget_with_retry(widget_id, max_retries=3, retry_delay=0.2):
-                    """Query a widget with retries if not found."""
-                    if not self.app or not hasattr(self.app, "query_one"):
-                        return None
-                    
-                    for i in range(max_retries):
-                        try:
-                            widget = self.app.query_one(widget_id)
-                            return widget
-                        except Exception:
-                            # If we failed to find the widget, wait and try again
-                            if i < max_retries - 1:
-                                time.sleep(retry_delay)
-                    return None
-                
-                # Update header with retry
-                header = query_widget_with_retry("header")
-                if header:
-                    try:
-                        header.update(f"=== Pixy2 Video Servo Control ===\nSession log: {os.path.basename(log_file)}")
-                    except Exception as e:
-                        logging.error(f"Error updating header: {e}")
-                
-                self.interface_shown = True
             except Exception as e:
                 logging.error(f"Error in show_interface: {e}")
                 import traceback
@@ -332,57 +295,28 @@ class TextualTerminalHandler:
                     pass
     
     def set_preview_mode(self, mode):
-        """Set the preview mode (normal, terminal, off)."""
+        """Set the current preview mode: 'normal', 'terminal', or 'off'"""
         self.preview_mode = mode
-        
-        # Show a message about the mode change
-        mode_messages = {
-            "normal": "Preview mode: NORMAL (external window)",
-            "terminal": "Preview mode: TERMINAL (in console)",
-            "off": "Preview mode: OFF"
-        }
-        
-        # Update UI based on mode
-        if self.preview_mode == "terminal":
-            # Ensure app is running for terminal preview
-            if not self.interface_shown:
-                self.show_interface(self.log_file_name)
-                
-            # Show message about mode change
-            self.show_message(mode_messages.get(mode, f"Preview mode: {mode}"))
-            
-            # Update preview widget with "Preparing preview..." message
-            preview_widget = self._query_widget_with_retry("preview")
-            if preview_widget:
-                try:
-                    preview_widget.update("Preparing preview...")
-                except Exception:
-                    pass
-                    
-        elif self.preview_mode == "off":
-            # For off mode, update the preview widget to show it's disabled
-            preview_widget = self._query_widget_with_retry("preview")
-            if preview_widget:
-                try:
-                    preview_widget.update("Preview disabled")
-                except Exception:
-                    pass
-                    
-            # Show message about mode change
-            self.show_message(mode_messages.get(mode, f"Preview mode: {mode}"))
-            
-        else:  # normal mode
-            # For normal mode, update to show external window is active
-            preview_widget = self._query_widget_with_retry("preview")
-            if preview_widget:
-                try:
-                    preview_widget.update("Preview active in external window")
-                except Exception:
-                    pass
-                    
-            # Show message about mode change
-            self.show_message(mode_messages.get(mode, f"Preview mode: {mode}"))
-        
+        if self.app:
+            try:
+                preview_widget = self._query_widget_with_retry("preview")
+                if preview_widget:
+                    preview_widget.update("Preview mode: " + mode)
+            except Exception:
+                pass
+
+    def set_performance_mode(self, enabled=True):
+        """Set performance mode (minimal terminal output)"""
+        if enabled != getattr(self, 'performance_mode', False):
+            self.performance_mode = enabled
+            # Adjust refresh rate and quality based on performance mode
+            if enabled:
+                self.refresh_rate = 1  # Reduce refresh rate
+                self.quality_level = "low"  # Use low quality rendering
+            else:
+                self.refresh_rate = self.config.get('terminal', {}).get('refresh_rate', 2)
+                self.quality_level = self.config.get('terminal', {}).get('quality', {}).get('default_level', 'medium')
+
     def render_preview(self, frame, status_lines):
         """Render preview in terminal."""
         if not self._suppress_output:
