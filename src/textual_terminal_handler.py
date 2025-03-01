@@ -19,17 +19,10 @@ class TextualTerminalHandler:
     """Textual-based terminal handler for the video servo interface."""
     
     def __init__(self, initialized_components=None):
-        """Initialize the Textual-based terminal handler.
+        """Initialize the Textual-based terminal handler."""
+        # Store pre-initialized components if provided
+        self.components = initialized_components or {}
         
-        Args:
-            initialized_components (dict, optional): Pre-initialized components including:
-                - audio_recorder: Initialized audio recorder
-                - pixy: Initialized Pixy2 camera
-                - frame_buffer: Allocated frame buffer
-                - pan_controller: Initialized PID controller for pan
-                - tilt_controller: Initialized PID controller for tilt
-                - etc.
-        """
         # Use safer import with fallback
         try:
             from video_servo_interface import CONFIG
@@ -54,9 +47,6 @@ class TextualTerminalHandler:
         self.last_preview_frame = None
         self.preview_mode = "normal"
         self.log_file_name = ""
-        
-        # Store pre-initialized components if provided
-        self.servo_components = initialized_components or {}
         
         # Performance tracking
         self.last_render_time = 0
@@ -231,10 +221,10 @@ class TextualTerminalHandler:
                     import asyncio
                     
                     try:
-                        # If we have pre-initialized components, use them
-                        if self.handler.servo_components:
+                        # Use pre-initialized components if available
+                        if self.components:
                             logging.info("Using pre-initialized components")
-                            self.servo_components = self.handler.servo_components
+                            self.servo_components = self.components
                             
                             # Signal that initialization is complete
                             loop = asyncio.new_event_loop()
@@ -242,8 +232,8 @@ class TextualTerminalHandler:
                             loop.run_until_complete(self._set_init_complete())
                             return
                         
-                        # Otherwise, proceed with normal initialization
-                        logging.info("No pre-initialized components found, initializing devices...")
+                        # If no pre-initialized components, proceed with original initialization
+                        logging.info("No pre-initialized components found, performing initialization")
                         
                         # Create a dict to store all components
                         components = {}
