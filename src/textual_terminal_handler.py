@@ -13,7 +13,554 @@ from textual.widgets import Static, Header, Footer, Label
 from textual import events
 from textual.reactive import reactive
 from datetime import datetime
+from rich.console import Console
+from rich.panel import Panel
+from rich.text import Text
+from rich.align import Align
+import numpy as np
 from video_servo_interface import ensure_output_dir, combine_audio_video, CONFIG
+
+# Create a console for rich output
+console = Console()
+
+class PreviewWidget(Static):
+    """Widget to display image preview."""
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.frame = None
+        self.preview_mode = "terminal"
+        
+    def update_frame(self, frame):
+        """Update the frame to display."""
+        if frame is not None:
+            self.frame = frame.copy()
+            self.refresh()
+    
+    def set_preview_mode(self, mode):
+        """Set the preview mode."""
+        self.preview_mode = mode
+        self.refresh()
+    
+    def render(self):
+        """Render the current frame."""
+        if self.frame is None or self.preview_mode == "off":
+            return Panel(
+                Align.center("[No preview available]", vertical="middle"),
+                title="Preview",
+                border_style="blue"
+            )
+        
+        if self.preview_mode == "terminal":
+            try:
+                # Convert frame to RGB
+                rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
+                
+                # Get terminal size for appropriate sizing
+                try:
+                    term_width, term_height = os.get_terminal_size()
+                    width = min(60, term_width - 20)
+                    height = min(30, term_height - 15)
+                except (OSError, AttributeError):
+                    # Fallback if terminal size can't be determined
+                    width, height = 40, 20
+                
+                # Resize the frame
+                resized_frame = cv2.resize(rgb_frame, (width, height))
+                
+                # Convert to ASCII/ANSI art
+                output_str = climage.convert_array(
+                    resized_frame,
+                    is_unicode=True,
+                    is_8color=False,
+                    is_256color=True,
+                    is_truecolor=False
+                )
+                
+                return Panel(
+                    output_str,
+                    title="Preview",
+                    border_style="green"
+                )
+            except Exception as e:
+                return Panel(
+                    f"Error rendering preview: {str(e)}",
+                    title="Preview Error",
+                    border_style="red"
+                )
+        else:
+            return Panel(
+                Align.center(f"Preview mode: {self.preview_mode}", vertical="middle"),
+                title="Preview",
+                border_style="yellow"
+            )
+
+class StatusWidget(Static):
+    """Widget to display status information."""
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.status_lines = []
+        
+    def update_status(self, status_lines):
+        """Update the status lines."""
+        self.status_lines = status_lines
+        self.refresh()
+    
+    def render(self):
+        """Render the status information."""
+        status_text = Text("\n".join(self.status_lines))
+        return Panel(
+            status_text,
+            title="Status",
+            border_style="blue"
+        )
+
+class ControlsWidget(Static):
+    """Widget to display controls with active key highlighting."""
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.active_keys = set()
+        
+    def activate_key(self, key):
+        """Highlight an active key."""
+        self.active_keys.add(key)
+        self.refresh()
+    
+    def deactivate_key(self, key):
+        """Remove highlighting from a key."""
+        if key in self.active_keys:
+            self.active_keys.remove(key)
+            self.refresh()
+    
+    def render(self):
+        """Render the controls with active key highlighting."""
+        controls = [
+            self._format_key("a", "Pan left"),
+            self._format_key("d", "Pan right"),
+            self._format_key("w", "Tilt up"),
+            self._format_key("s", "Tilt down"),
+            self._format_key("c", "Center servos"),
+            self._format_key("r", "Toggle recording"),
+            self._format_key("p", "Toggle preview mode"),
+            self._format_key("q", "Quit")
+        ]
+        
+        return Panel(
+            "\n".join(controls),
+            title="Controls",
+            border_style="blue"
+        )
+    
+    def _format_key(self, key, description):
+        """Format a key with highlighting if active."""
+        if key in self.active_keys:
+            return f"[bold white on green]{key}[/] : {description}"
+        else:
+            return f"[bold]{key}[/] : {description}"
+
+class ServoApp(App):
+    """Textual app for the video servo interface."""
+    
+    CSS = """
+    Screen {
+        layout: grid;
+        grid-size: 2;
+        grid-rows: 3fr 5fr 1fr;
+        grid-columns: 2fr 1fr;
+        grid-gutter: 1;
+    }
+    
+    #header {
+        column-span: 2;
+        height: 3;
+        content-align: center middle;
+        background: $primary;
+        color: $text;
+    }
+    
+    #controls {
+        row-span: 1;
+        column-span: 2;
+        height: 7;
+        min-height: 7;
+        padding: 0 1;
+        background: $panel;
+        color: $text;
+        border: solid $primary;
+    }
+    
+    #preview {
+        height: 100%;
+        min-height: 12;
+        background: $panel;
+        color: $text;
+        border: solid $primary;
+        overflow-y: auto;
+    }
+    
+    #status {
+        height: 100%;
+        min-height: 12;
+        background: $panel;
+        color: $text;
+        border: solid $primary;
+        overflow-y: auto;
+    }
+    """
+    
+    # Define key bindings
+    BINDINGS = [
+        ("a", "pan_left", "Pan Left"),
+        ("d", "pan_right", "Pan Right"),
+        ("w", "tilt_up", "Tilt Up"),
+        ("s", "tilt_down", "Tilt Down"),
+        ("c", "center", "Center"),
+        ("r", "toggle_recording", "Record"),
+        ("p", "toggle_preview", "Preview"),
+        ("q", "quit", "Quit"),
+    ]
+    
+    def __init__(self, components=None):
+        super().__init__()
+        self.components = components or {}
+        self.recording = False
+        self.preview_mode = "terminal"
+        self.handler = None
+        self.running = True
+        
+    def compose(self):
+        """Create app layout"""
+        yield Header("Pixy2 Video Servo Control")
+        yield ControlsWidget(id="controls")
+        yield PreviewWidget(id="preview")
+        yield StatusWidget(id="status")
+    
+    def on_mount(self):
+        """Called when the app is mounted"""
+        # Initialize components if available
+        if self.components:
+            self.initialize_components()
+        else:
+            # Create test pattern if no components
+            self.create_test_pattern()
+    
+    def initialize_components(self):
+        """Initialize components for servo control."""
+        # Update status to show initialization
+        self.query_one(StatusWidget).update_status(["Initializing components..."])
+        
+        # Start a background worker to handle servo updates
+        self.start_capture_loop()
+    
+    def create_test_pattern(self):
+        """Create a test pattern for preview."""
+        # Create a simple test pattern
+        width, height = 320, 240
+        frame = np.zeros((height, width, 3), dtype=np.uint8)
+        
+        # Draw a colorful test pattern
+        for y in range(height):
+            for x in range(width):
+                frame[y, x, 0] = x % 256  # Blue
+                frame[y, x, 1] = y % 256  # Green
+                frame[y, x, 2] = (x + y) % 256  # Red
+        
+        # Draw text on the image
+        cv2.putText(
+            frame, 
+            "Textual UI Test Pattern", 
+            (20, 30), 
+            cv2.FONT_HERSHEY_SIMPLEX, 
+            0.7, 
+            (255, 255, 255), 
+            2
+        )
+        
+        # Update the preview widget
+        self.query_one(PreviewWidget).update_frame(frame)
+        
+        # Update status
+        self.query_one(StatusWidget).update_status([
+            "Test Pattern Mode",
+            "No servo components available",
+            "Press keys to see controls highlight",
+            "Press 'p' to toggle preview mode",
+            "Press 'q' to quit"
+        ])
+    
+    def start_capture_loop(self):
+        """Start the main capture and control loop in a worker"""
+        if not self.components:
+            return
+            
+        # Start the capture loop in a separate thread
+        self.capture_thread = threading.Thread(target=self._capture_loop)
+        self.capture_thread.daemon = True
+        self.capture_thread.start()
+    
+    def _capture_loop(self):
+        """Main capture and control loop running in a separate thread"""
+        import time
+        import cv2
+        import numpy as np
+        import logging
+        
+        try:
+            # Skip if components aren't available
+            if not self.components:
+                return
+            
+            # Unpack components if they exist
+            if 'frame_buffer' in self.components:
+                frame_buffer = self.components['frame_buffer']
+                FRAME_WIDTH = self.components.get('FRAME_WIDTH', 320)
+                FRAME_HEIGHT = self.components.get('FRAME_HEIGHT', 240)
+                
+                # Get other components
+                pan_controller = self.components.get('pan_controller')
+                tilt_controller = self.components.get('tilt_controller')
+                
+                # Initialize loop variables
+                last_update = time.time()
+                frames_processed = 0
+                
+                # Import pixy with suppression if available
+                try:
+                    from video_servo_interface import pixy, suppress_pixy_output
+                    has_pixy = True
+                except ImportError:
+                    has_pixy = False
+                    logging.warning("Pixy module not available, using test pattern instead")
+                    self.create_test_pattern()
+                
+                # Main capture loop
+                while self.running:
+                    try:
+                        if has_pixy:
+                            # Capture a raw frame
+                            with suppress_pixy_output():
+                                frame_result = pixy.get_raw_frame(frame_buffer)
+                                
+                            if frame_result < 0:
+                                logging.error(f"Error getting raw frame: {frame_result}")
+                                time.sleep(0.1)  # Short delay before retry
+                                continue
+                            
+                            # Convert raw frame to NumPy array and reshape to 2D
+                            frame_np = np.frombuffer(frame_buffer, dtype=np.uint8)
+                            frame_np = frame_np[:FRAME_WIDTH * FRAME_HEIGHT].reshape((FRAME_HEIGHT, FRAME_WIDTH))
+                            
+                            # Convert to RGB format (repeat the grayscale channel for RGB)
+                            frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
+                            
+                            # Process servo control (update servo positions)
+                            current_pan = self.components.get('current_pan', 500)
+                            current_tilt = self.components.get('current_tilt', 500)
+                            target_pan = self.components.get('target_pan', 500)
+                            target_tilt = self.components.get('target_tilt', 500)
+                            
+                            # Calculate new servo positions using PID controllers
+                            new_pan = int(pan_controller.update()) if pan_controller else current_pan
+                            new_tilt = int(tilt_controller.update()) if tilt_controller else current_tilt
+                            
+                            # Update positions if they've changed
+                            if new_pan != current_pan or new_tilt != current_tilt:
+                                try:
+                                    with suppress_pixy_output():
+                                        pixy.set_servos(new_pan, new_tilt)
+                                    
+                                    # Update stored positions
+                                    self.components['current_pan'] = new_pan
+                                    self.components['current_tilt'] = new_tilt
+                                    
+                                    # Update movement state if available
+                                    try:
+                                        from video_servo_interface import movement_state
+                                        movement_state['pan']['last_position'] = new_pan
+                                        movement_state['pan']['last_update'] = time.time()
+                                        movement_state['tilt']['last_position'] = new_tilt
+                                        movement_state['tilt']['last_update'] = time.time()
+                                    except (ImportError, KeyError):
+                                        pass
+                                except Exception as e:
+                                    logging.error(f"Error setting servo positions: {e}")
+                            
+                            # Prepare status lines for display
+                            status_lines = [
+                                f"Pan: {new_pan}/1000 (target: {target_pan})",
+                                f"Tilt: {new_tilt}/1000 (target: {target_tilt})",
+                                f"FPS: {1.0 / max(0.001, time.time() - last_update):.1f}",
+                                f"Recording: {'Yes' if self.recording else 'No'}"
+                            ]
+                            
+                            # Update the UI with the frame and status
+                            self.call_from_thread(
+                                self.query_one(PreviewWidget).update_frame,
+                                frame_rgb
+                            )
+                            
+                            self.call_from_thread(
+                                self.query_one(StatusWidget).update_status,
+                                status_lines
+                            )
+                            
+                            # Handle recording if active
+                            if self.recording and hasattr(self, 'out') and self.out:
+                                self.out.write(frame_rgb)
+                            
+                            # Update timing variables
+                            last_update = time.time()
+                        else:
+                            # No Pixy module, just update with test pattern periodically
+                            time.sleep(0.1)
+                            
+                    except Exception as e:
+                        logging.error(f"Error in capture loop iteration: {e}")
+                        import traceback
+                        logging.error(traceback.format_exc())
+                        time.sleep(0.1)  # Short delay before retry
+            else:
+                # No frame buffer, use test pattern instead
+                self.create_test_pattern()
+                
+        except Exception as e:
+            # Update status with error
+            logging.error(f"Fatal error in capture loop: {e}")
+            import traceback
+            logging.error(traceback.format_exc())
+            
+            self.call_from_thread(
+                self.query_one(StatusWidget).update_status,
+                [f"ERROR: Capture loop failed: {str(e)}"]
+            )
+    
+    def on_key(self, event: events.Key) -> None:
+        """Handle raw key events for highlighting active keys."""
+        # Get the controls widget
+        controls = self.query_one(ControlsWidget)
+        
+        # Highlight the key when pressed
+        if event.key in "awsdcrpq":
+            controls.activate_key(event.key)
+            
+            # Schedule removal of highlighting after a short delay
+            def remove_highlight():
+                controls.deactivate_key(event.key)
+            
+            # Schedule the removal after 0.2 seconds
+            self.set_timer(0.2, remove_highlight)
+    
+    # Action handlers for key bindings
+    def action_pan_left(self):
+        """Pan the camera left."""
+        if 'pan_controller' in self.components:
+            pan_controller = self.components['pan_controller']
+            self.components['target_pan'] = max(self.components.get('target_pan', 500) - 20, 0)
+            pan_controller.set_target(self.components['target_pan'])
+            
+            # Update status
+            self.query_one(StatusWidget).update_status([
+                f"Pan Left: {self.components['target_pan']}",
+                f"Tilt: {self.components.get('target_tilt', 500)}"
+            ])
+        else:
+            self.query_one(StatusWidget).update_status(["Pan Left (Test Mode)"])
+    
+    def action_pan_right(self):
+        """Pan the camera right."""
+        if 'pan_controller' in self.components:
+            pan_controller = self.components['pan_controller']
+            self.components['target_pan'] = min(self.components.get('target_pan', 500) + 20, 1000)
+            pan_controller.set_target(self.components['target_pan'])
+            
+            # Update status
+            self.query_one(StatusWidget).update_status([
+                f"Pan Right: {self.components['target_pan']}",
+                f"Tilt: {self.components.get('target_tilt', 500)}"
+            ])
+        else:
+            self.query_one(StatusWidget).update_status(["Pan Right (Test Mode)"])
+    
+    def action_tilt_up(self):
+        """Tilt the camera up."""
+        if 'tilt_controller' in self.components:
+            tilt_controller = self.components['tilt_controller']
+            self.components['target_tilt'] = max(self.components.get('target_tilt', 500) - 20, 0)
+            tilt_controller.set_target(self.components['target_tilt'])
+            
+            # Update status
+            self.query_one(StatusWidget).update_status([
+                f"Pan: {self.components.get('target_pan', 500)}",
+                f"Tilt Up: {self.components['target_tilt']}"
+            ])
+        else:
+            self.query_one(StatusWidget).update_status(["Tilt Up (Test Mode)"])
+    
+    def action_tilt_down(self):
+        """Tilt the camera down."""
+        if 'tilt_controller' in self.components:
+            tilt_controller = self.components['tilt_controller']
+            self.components['target_tilt'] = min(self.components.get('target_tilt', 500) + 20, 1000)
+            tilt_controller.set_target(self.components['target_tilt'])
+            
+            # Update status
+            self.query_one(StatusWidget).update_status([
+                f"Pan: {self.components.get('target_pan', 500)}",
+                f"Tilt Down: {self.components['target_tilt']}"
+            ])
+        else:
+            self.query_one(StatusWidget).update_status(["Tilt Down (Test Mode)"])
+    
+    def action_center(self):
+        """Center the camera."""
+        if 'pan_controller' in self.components and 'tilt_controller' in self.components:
+            # Get the center position
+            center_position = 500  # Default center position
+            
+            # Set both controllers to center
+            self.components['target_pan'] = center_position
+            self.components['target_tilt'] = center_position
+            self.components['pan_controller'].set_target(center_position)
+            self.components['tilt_controller'].set_target(center_position)
+            
+            # Update status
+            self.query_one(StatusWidget).update_status([
+                "Servos centered",
+                f"Pan: {center_position}",
+                f"Tilt: {center_position}"
+            ])
+        else:
+            self.query_one(StatusWidget).update_status(["Center (Test Mode)"])
+    
+    def action_toggle_recording(self):
+        """Toggle recording state."""
+        self.recording = not self.recording
+        
+        if self.recording:
+            self.query_one(StatusWidget).update_status(["Recording started"])
+        else:
+            self.query_one(StatusWidget).update_status(["Recording stopped"])
+    
+    def action_toggle_preview(self):
+        """Toggle preview mode."""
+        # Cycle through modes: normal -> terminal -> off -> normal
+        modes = ["normal", "terminal", "off"]
+        current_idx = modes.index(self.preview_mode) if self.preview_mode in modes else 0
+        next_idx = (current_idx + 1) % len(modes)
+        self.preview_mode = modes[next_idx]
+        
+        # Update preview widget
+        self.query_one(PreviewWidget).set_preview_mode(self.preview_mode)
+        
+        # Update status
+        self.query_one(StatusWidget).update_status([f"Preview mode: {self.preview_mode}"])
+    
+    def action_quit(self):
+        """Quit the application."""
+        self.running = False
+        self.exit()
 
 class TextualTerminalHandler:
     """Textual-based terminal handler for the video servo interface."""
@@ -45,7 +592,7 @@ class TextualTerminalHandler:
         self.interface_shown = False
         self._suppress_output = False
         self.last_preview_frame = None
-        self.preview_mode = "normal"
+        self.preview_mode = "terminal"
         self.log_file_name = ""
         
         # Performance tracking
@@ -923,163 +1470,3 @@ class TextualTerminalHandler:
             except Exception as e:
                 import logging
                 logging.error(f"Inactive preview render error: {str(e)}") 
-
-    def start_capture_loop(self):
-        """Start the main capture and control loop in a worker"""
-        import logging
-        import threading
-        
-        # Flag to control the loop
-        self.running = True
-        
-        # Start the capture loop in a separate thread
-        self.capture_thread = threading.Thread(target=self._capture_loop)
-        self.capture_thread.daemon = True
-        self.capture_thread.start()
-        
-        logging.info("Capture loop started")
-    
-    def _capture_loop(self):
-        """Main capture and control loop running in a separate thread"""
-        import logging
-        import time
-        import cv2
-        import numpy as np
-        from video_servo_interface import pixy, suppress_pixy_output, CONFIG
-        
-        try:
-            # Skip if components aren't available yet
-            if not hasattr(self, 'servo_components') or not self.servo_components:
-                logging.error("Cannot start capture loop - servo components not initialized")
-                return
-            
-            # Unpack components
-            components = self.servo_components
-            frame_buffer = components['frame_buffer']
-            FRAME_WIDTH = components['FRAME_WIDTH']
-            FRAME_HEIGHT = components['FRAME_HEIGHT']
-            pan_controller = components['pan_controller']
-            tilt_controller = components['tilt_controller']
-            
-            # Initialize loop variables
-            last_update = time.time()
-            frames_processed = 0
-            frame_times = []
-            
-            # Main capture loop
-            while self.running:
-                loop_start = time.time()
-                
-                # Capture a raw frame
-                try:
-                    with suppress_pixy_output():
-                        frame_result = pixy.get_raw_frame(frame_buffer)
-                        
-                    if frame_result < 0:
-                        logging.error(f"Error getting raw frame: {frame_result}")
-                        time.sleep(0.01)  # Short delay before retry
-                        continue
-                    
-                    # Convert raw frame to NumPy array and reshape to 2D
-                    frame_np = np.frombuffer(frame_buffer, dtype=np.uint8)
-                    frame_np = frame_np[:FRAME_WIDTH * FRAME_HEIGHT].reshape((FRAME_HEIGHT, FRAME_WIDTH))
-                    
-                    # Convert to RGB format (repeat the grayscale channel for RGB)
-                    frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
-                    
-                    # Optionally apply processing like color mapping
-                    # This could be customized based on CONFIG settings
-                    if CONFIG.get('video', {}).get('color_map', False):
-                        frame_rgb = cv2.applyColorMap(frame_np, cv2.COLORMAP_JET)
-                    
-                    # Process servo control (update servo positions)
-                    current_pan = components['current_pan']
-                    current_tilt = components['current_tilt']
-                    target_pan = components['target_pan']
-                    target_tilt = components['target_tilt']
-                    
-                    # Calculate new servo positions using PID controllers
-                    new_pan = int(pan_controller.update())
-                    new_tilt = int(tilt_controller.update())
-                    
-                    # Update positions if they've changed
-                    if new_pan != current_pan or new_tilt != current_tilt:
-                        try:
-                            with suppress_pixy_output():
-                                pixy.set_servos(new_pan, new_tilt)
-                            
-                            # Update stored positions
-                            components['current_pan'] = new_pan
-                            components['current_tilt'] = new_tilt
-                            
-                            # Update movement state
-                            from video_servo_interface import movement_state
-                            movement_state['pan']['last_position'] = new_pan
-                            movement_state['pan']['last_update'] = time.time()
-                            movement_state['tilt']['last_position'] = new_tilt
-                            movement_state['tilt']['last_update'] = time.time()
-                        except Exception as e:
-                            logging.error(f"Error setting servo positions: {e}")
-                    
-                    # Update displayed frame
-                    if self.handler and self.handler.preview_mode == "terminal":
-                        # Prepare status lines for display
-                        status_lines = [
-                            f"Pan: {new_pan}/1000 (target: {target_pan})",
-                            f"Tilt: {new_tilt}/1000 (target: {target_tilt})",
-                            f"FPS: {1.0 / max(0.001, time.time() - last_update):.1f}",
-                            f"Recording: {'Yes' if self.recording else 'No'}"
-                        ]
-                        
-                        # Use handler's render_preview method to update UI
-                        self.app.call_from_thread(
-                            self.handler.render_preview,
-                            frame_rgb,
-                            status_lines
-                        )
-                    
-                    # Handle recording if active
-                    if self.recording and self.out:
-                        self.out.write(frame_rgb)
-                    
-                    # Track frame rate
-                    frames_processed += 1
-                    current_time = time.time()
-                    frame_time = current_time - last_update
-                    frame_times.append(frame_time)
-                    
-                    # Keep only the last 30 frames for FPS calculation
-                    if len(frame_times) > 30:
-                        frame_times.pop(0)
-                        
-                    # Calculate average FPS every 10 frames
-                    if frames_processed % 10 == 0:
-                        avg_time = sum(frame_times) / len(frame_times)
-                        fps = 1.0 / max(0.001, avg_time)
-                        self.app.call_from_thread(
-                            self._update_status,
-                            f"FPS: {fps:.1f}, Pan: {new_pan}, Tilt: {new_tilt}"
-                        )
-                    
-                    # Update timing variables
-                    last_update = current_time
-                    
-                    # Add a short sleep if we're processing too fast
-                    elapsed = time.time() - loop_start
-                    if elapsed < 0.01:  # Target up to 100 FPS max
-                        time.sleep(0.01 - elapsed)
-                    
-                except Exception as e:
-                    logging.error(f"Error in capture loop: {e}")
-                    import traceback
-                    logging.error(traceback.format_exc())
-                    time.sleep(0.1)  # Short delay before retry
-        
-        except Exception as e:
-            logging.error(f"Fatal error in capture loop: {e}")
-            import traceback
-            logging.error(traceback.format_exc())
-            self.app.call_from_thread(
-                self._update_status,
-                f"ERROR: Capture loop failed: {str(e)}"
-            ) 
