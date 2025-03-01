@@ -33,10 +33,10 @@ class RichTerminalHandler:
         # Performance tracking
         self.last_render_time = 0
         self.processing_times = []  # Track last 10 frames for rolling average
-        self.last_terminal_update = 0  # Add this to track terminal updates
+        self.last_terminal_update = 0
         
         # Quality settings
-        self.quality_level = "medium"  # low, medium, high
+        self.quality_level = "low"  # Start with low quality for safety
         self.target_fps = 10.0
         
         # Frame skipping for optimization
@@ -46,11 +46,10 @@ class RichTerminalHandler:
         # Terminal detection
         self.is_ghostty = 'GHOSTTY_RESOURCES_DIR' in os.environ
         if self.is_ghostty:
-            # Ghostty has good Unicode support
             self.target_fps = 12.0  # Can handle higher FPS
         
         # Get refresh rate from config
-        self.refresh_rate = CONFIG.get('terminal', {}).get('refresh_rate', 10)
+        self.refresh_rate = CONFIG.get('terminal', {}).get('refresh_rate', 2)
         
         # Create the layout
         self.layout = Layout()
@@ -58,14 +57,14 @@ class RichTerminalHandler:
         # Configure layout structure with explicit minimum sizes
         self.layout.split(
             Layout(name="header", size=3, minimum_size=3),
-            Layout(name="controls", size=8, minimum_size=7),  # Increased size
-            Layout(name="content", minimum_size=12)  # Ensure minimum size for content
+            Layout(name="controls", size=8, minimum_size=7),
+            Layout(name="content", minimum_size=12)
         )
         
-        # Split content with more conservative ratio and explicit minimums
+        # Split content for preview and status with safe ratios
         self.layout["content"].split_row(
-            Layout(name="preview", ratio=3, minimum_size=30),  # Increased ratio for preview
-            Layout(name="status", ratio=2, minimum_size=15)    # Increased ratio for status
+            Layout(name="preview", ratio=2),
+            Layout(name="status", ratio=1)
         )
     
     def get_quality_params(self):
@@ -225,7 +224,6 @@ class RichTerminalHandler:
                 
                 # Skip frames if enabled
                 if self.skip_frames and self.frame_count % 2 != 0:
-                    # Skip every other frame when skip_frames is enabled
                     return
                 
                 # Store current frame
@@ -238,14 +236,13 @@ class RichTerminalHandler:
                 for line in status_lines:
                     try:
                         if isinstance(line, str):
-                            if '\033[' in line:  # Check if line contains ANSI escapes
+                            if '\033[' in line:
                                 clean_status_lines.append(decoder.decode(line))
                             else:
                                 clean_status_lines.append(Text(line))
                         else:
                             clean_status_lines.append(line)
                     except Exception as e:
-                        # Handle decoding errors gracefully
                         clean_status_lines.append(Text(f"Status error: {str(e)}"))
                 
                 # Join status lines into a single Text object with line breaks
@@ -258,7 +255,7 @@ class RichTerminalHandler:
                 # Only proceed if we have a frame and live display
                 if self.preview_mode == "terminal" and frame is not None and self.live is not None:
                     try:
-                        # Convert frame to ASCII art
+                        # Convert frame to RGB
                         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                         
                         # Get quality parameters
@@ -267,25 +264,19 @@ class RichTerminalHandler:
                         # Adjust rendering width/height based on terminal size
                         try:
                             term_width, term_height = os.get_terminal_size()
-                            # Increase margins significantly to prevent layout issues
-                            params["width"] = min(params["width"], term_width - 50)  # Much larger margin
-                            params["height"] = min(params["height"], term_height - 25)  # Increase vertical margin
+                            params["width"] = min(params["width"], term_width - 50)
+                            params["height"] = min(params["height"], term_height - 25)
                             
-                            # Add a minimum size check to prevent negative dimensions
                             if params["width"] < 20 or params["height"] < 10:
-                                # If terminal is too small, force minimal dimensions
                                 params["width"] = 20
                                 params["height"] = 10
                             
                             # Ghostty-specific optimizations
                             if self.is_ghostty and self.quality_level in ["medium", "high"]:
                                 params["is_unicode"] = True
-                                # Ghostty handles higher resolution well with reduced size
-                                params["width"] = min(60, term_width - 50)  # Reduce width further for safety
-                                params["height"] = min(30, term_height - 25)  # Reduce height for safety
+                                params["width"] = min(60, term_width - 50)
+                                params["height"] = min(30, term_height - 25)
                         except (OSError, AttributeError):
-                            # Default if we can't get terminal size
-                            # Use very conservative dimensions
                             params["width"] = 40
                             params["height"] = 20
                         
@@ -296,7 +287,7 @@ class RichTerminalHandler:
                         # Resize the frame with the adjusted parameters
                         resized_frame = cv2.resize(rgb_frame, (params["width"], params["height"]))
                         
-                        # Convert to ASCII/ANSI art then to Rich Text to prevent layout issues
+                        # Convert to ASCII/ANSI art
                         output_str = climage.convert_array(
                             resized_frame,
                             is_unicode=params["is_unicode"],
@@ -305,61 +296,57 @@ class RichTerminalHandler:
                             is_truecolor=params["is_truecolor"]
                         )
                         
-                        # Convert ANSI output to Rich Text
+                        # FIXED: Use direct ANSI conversion to prevent line skipping
+                        # The line-by-line approach was causing every other line to be skipped
                         output_text = Text.from_ansi(output_str)
                         
                         # Update preview panel with the ASCII art
                         self.layout["preview"].update(
                             Panel(
-                                output_text, 
+                                output_text,
                                 title="Preview",
-                                padding=(0, 2)  # Use padding in the panel instead
+                                padding=(0, 2)
                             )
                         )
                     except Exception as e:
-                        # Fall back to a safe error display if rendering fails
                         error_message = f"Preview rendering error: {str(e)}"
                         self.layout["preview"].update(Panel(error_message, title="Preview Error", padding=(0, 2)))
                 
                 # Update status panel with safety checks
                 try:
+                    # Add performance metrics to status
+                    avg_time = sum(self.processing_times) / max(1, len(self.processing_times))
+                    fps = 1.0 / max(0.001, avg_time)
+                    perf_text = Text(f"\nFPS: {fps:.1f} | Process Time: {avg_time*1000:.1f}ms")
+                    status_content.append(perf_text)
+                    
+                    # Add quality indicator
+                    quality_indicators = {
+                        "low": "[red]■[/red]□□",
+                        "medium": "[yellow]■■[/yellow]□",
+                        "high": "[green]■■■[/green]"
+                    }
+                    quality_text = Text(f"\nQuality: {quality_indicators.get(self.quality_level, '□□□')}")
+                    status_content.append(quality_text)
+                    
+                    # Add frame skipping status
+                    if self.skip_frames:
+                        status_content.append(Text(" [SKIPPING FRAMES]"))
+                    
                     # Update status panel
                     self.layout["status"].update(
                         Panel(
-                            status_content, 
+                            status_content,
                             title="Status",
-                            padding=(0, 2)  # Use padding in the panel instead
+                            padding=(0, 2)
                         )
                     )
                 except Exception as e:
-                    # Fall back to simple text if panel update fails
                     error_message = f"Status panel error: {str(e)}"
                     self.layout["status"].update(Panel(error_message, title="Status Error", padding=(0, 2)))
                 
                 # Store last update time
                 self.last_terminal_update = time.time()
-                
-                # Add performance metrics to status
-                avg_time = sum(self.processing_times) / max(1, len(self.processing_times))
-                fps = 1.0 / max(0.001, avg_time)
-                perf_text = Text(f"\nFPS: {fps:.1f} | Process Time: {avg_time*1000:.1f}ms")
-                status_content.append(perf_text)
-                
-                # Add quality indicator
-                quality_indicators = {
-                    "low": "[red]■[/red]□□",
-                    "medium": "[yellow]■■[/yellow]□",
-                    "high": "[green]■■■[/green]"
-                }
-                quality_text = Text(f"\nQuality: {quality_indicators.get(self.quality_level, '□□□')}")
-                status_content.append(quality_text)
-                
-                # Add frame skipping status
-                if self.skip_frames:
-                    status_content.append(Text(" [SKIPPING FRAMES]"))
-                
-                # Update status panel with status lines
-                self.layout["status"].update(Panel(status_content, title="Status"))
                 
                 # End performance timing
                 render_time = time.time() - start_time
@@ -369,26 +356,39 @@ class RichTerminalHandler:
                 if len(self.processing_times) > 10:
                     self.processing_times.pop(0)
                 
-                # Adaptive frame skipping based on performance
-                if len(self.processing_times) > 5:  # Need enough data for meaningful average
+                # Adaptive quality and frame skipping based on performance
+                if len(self.processing_times) >= 5:
                     avg_time = sum(self.processing_times) / len(self.processing_times)
-                    target_time = 1.0 / self.target_fps  # Target time per frame
+                    target_time = 1.0 / self.target_fps
                     
-                    # Adjust frame skipping based on performance
-                    if avg_time > target_time * 1.2:  # If we're 20% slower than target
+                    if avg_time > target_time * 1.5:
+                        # Much too slow - enable frame skipping and lower quality
                         self.skip_frames = True
-                    elif avg_time < target_time * 0.8:  # If we're 20% faster than target
+                        if self.quality_level == "medium":
+                            self.quality_level = "low"
+                        elif self.quality_level == "high":
+                            self.quality_level = "medium"
+                    elif avg_time > target_time * 1.2:
+                        # Too slow - just enable frame skipping
+                        self.skip_frames = True
+                    elif avg_time < target_time * 0.5:
+                        # Fast enough - can increase quality
                         self.skip_frames = False
+                        if self.quality_level == "low":
+                            self.quality_level = "medium"
+                        elif self.quality_level == "medium":
+                            self.quality_level = "high"
+                    elif avg_time < target_time * 0.8:
+                        # Good performance - disable frame skipping
+                        self.skip_frames = False
+                        
             except Exception as e:
-                # Global error handler for the entire render method
                 import logging
                 logging.error(f"Terminal render error: {str(e)}")
-                # Try to update the UI with a simple error message
                 try:
                     if self.live is not None and self.live.is_started:
                         self.layout["preview"].update(Panel(f"Render error: {str(e)}", title="Error", padding=(0, 2)))
                 except Exception:
-                    # If even that fails, we can't do much more
                     pass
         if self.preview_mode in ["normal", "off"] and self.last_preview_frame is not None:
             if self.preview_mode in ["normal", "off"] and self.last_preview_frame is not None:
@@ -406,6 +406,9 @@ class RichTerminalHandler:
                         is_256color=False,
                         is_truecolor=False
                     )
+                    
+                    # FIX: Use the standard approach for ANSI conversion here too for inactive preview
+                    output_text = Text.from_ansi(output)
                     
                     # Add [INACTIVE] to the status content
                     inactive_status = Text()
@@ -432,7 +435,7 @@ class RichTerminalHandler:
                     
                     # Update preview panel with proper error handling
                     try:
-                        self.layout["preview"].update(Panel(output, title="Preview [Inactive]"))
+                        self.layout["preview"].update(Panel(output_text, title="Preview [Inactive]"))
                     except Exception as e:
                         self.layout["preview"].update(Panel(f"Preview error: {str(e)}", title="Preview Error"))
                     

@@ -35,7 +35,7 @@ try:
     from rich.layout import Layout
     RICH_AVAILABLE = True
 except ImportError:
-    RICH_AVAILABLE = False
+    RICH_AVAILABLE = True
 
 # Import audio recorder module
 from audio_recorder import AudioRecorder, combine_audio_video, select_audio_device
@@ -128,8 +128,17 @@ DEFAULT_CONFIG = {
         "show_preview": "normal",  # Changed from True to "normal" to support multiple preview modes
         "width": 316,
         "height": 208,
-        "terminal_update_interval": 0.2,  # Update terminal preview at 5 FPS (0.2 sec intervals)
+        "terminal_update_interval": 0.1,  # Update terminal preview at 10 FPS
         "pause_on_exit": True
+    },
+    "terminal": {
+        "use_rich_ui": True,
+        "refresh_rate": 10,
+        "quality": {
+            "default_level": "low",
+            "target_fps": 10,
+            "adaptive": True
+        }
     },
     "audio": {
         "enabled": True,
@@ -1503,7 +1512,7 @@ def create_terminal_handler(use_rich=False):
             logging.warning(f"Rich UI initialization failed: {str(e)}, falling back to standard terminal handler")
             return TerminalHandler()
     else:
-        if use_rich and not RICH_AVAILABLE:
+        if use_rich and RICH_AVAILABLE:
             logging.info("Rich UI requested but not available, using standard terminal handler")
         else:
             logging.info("Using standard terminal handler")
@@ -2392,8 +2401,8 @@ def main():
         # Setup logging and get terminal handler
         log_file, terminal = setup_logging()
         
-        # Store whether we're using Rich UI for later reference
-        using_rich_ui = hasattr(terminal, 'live') and terminal.live is not None
+        # Store whether we\'re using Rich UI for later reference
+        using_rich_ui = CONFIG.get('terminal', {}).get('use_rich_ui', False)
         
         # Explicitly check for audio permissions BEFORE any Pixy2 initialization
         # This ensures the permission dialog can appear if needed
@@ -2778,9 +2787,8 @@ def main():
                 elif CONFIG['video']['show_preview'] == "terminal":
                     # Only process terminal display at a lower frequency to reduce CPU usage
                     current_time = time.time()
-                    terminal_update_interval = CONFIG.get('video', {}).get('terminal_update_interval', 0.2)  # Default 5 FPS for terminal mode
+                    terminal_update_interval = CONFIG.get('video', {}).get('terminal_update_interval', 0.1)  # Increased default rate
                     
-                    # Only update the terminal display at the specified interval
                     if not hasattr(terminal, 'last_terminal_update') or (current_time - terminal.last_terminal_update) >= terminal_update_interval:
                         # Make sure interface is shown
                         if not terminal.interface_shown:
@@ -2806,7 +2814,6 @@ def main():
                         terminal.render_preview(frame, status_lines)
                         
                         # Only update last_terminal_update if using standard handler
-                        # (Rich handler handles this internally)
                         if not using_rich_ui:
                             terminal.last_terminal_update = current_time
                 else:  # Off mode - still maintain the interface and render inactive preview if needed

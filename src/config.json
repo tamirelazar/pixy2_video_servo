@@ -3,7 +3,10 @@
         "output_dir": "output",
         "codec": "XVID",
         "fps": 30,
-        "show_preview": true
+        "show_preview": "normal",
+        "terminal_update_interval": 0.5,
+        "width": 316,
+        "height": 208
     },
     "audio": {
         "enabled": true,
@@ -202,5 +205,14 @@
         "max_drift_warning_ms": 50,
         "max_drift_error_ms": 100,
         "stretch_threshold_ms": 100
+    },
+    "terminal": {
+        "use_rich_ui": true,
+        "refresh_rate": 2,
+        "quality": {
+            "default_level": "low",
+            "target_fps": 10,
+            "adaptive": true
+        }
     }
 }
