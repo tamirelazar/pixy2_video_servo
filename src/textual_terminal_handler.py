@@ -510,7 +510,7 @@ class ServoApp(App):
             )
     
     def on_key(self, event: events.Key) -> None:
-        """Handle raw key events for highlighting active keys."""
+        """Handle raw key events for servo control and highlighting active keys."""
         # Get the controls widget
         controls = self.query_one(ControlsWidget)
         
@@ -524,6 +524,79 @@ class ServoApp(App):
             
             # Schedule the removal after 0.2 seconds
             self.set_timer(0.2, remove_highlight)
+        
+        # Direct servo control for the movement keys
+        try:
+            # Get current positions
+            current_pan = self.components.get('current_pan', 500)
+            current_tilt = self.components.get('current_tilt', 500)
+            
+            # Calculate new positions based on key
+            new_pan, new_tilt = current_pan, current_tilt
+            step = 20  # Movement step size
+            
+            # Process key and calculate new positions
+            if event.key == "a":  # Pan left
+                new_pan = max(0, current_pan - step)
+                status_message = f"Pan left: {current_pan} -> {new_pan}"
+            elif event.key == "d":  # Pan right
+                new_pan = min(1000, current_pan + step)
+                status_message = f"Pan right: {current_pan} -> {new_pan}"
+            elif event.key == "w":  # Tilt up
+                new_tilt = max(0, current_tilt - step)
+                status_message = f"Tilt up: {current_tilt} -> {new_tilt}"
+            elif event.key == "s":  # Tilt down
+                new_tilt = min(1000, current_tilt + step)
+                status_message = f"Tilt down: {current_tilt} -> {new_tilt}"
+            elif event.key == "c":  # Center
+                new_pan, new_tilt = 500, 500
+                status_message = "Centered servos"
+            else:
+                # No servo movement for other keys
+                return
+            
+            # Import pixy with suppression if needed
+            if not hasattr(self, '_has_pixy_checked'):
+                try:
+                    from video_servo_interface import pixy, suppress_pixy_output
+                    self._has_pixy = True
+                    self._pixy = pixy
+                    self._suppress_pixy_output = suppress_pixy_output
+                except ImportError:
+                    self._has_pixy = False
+                self._has_pixy_checked = True
+            
+            # Apply to servos directly if pixy is available
+            if hasattr(self, '_has_pixy') and self._has_pixy:
+                with self._suppress_pixy_output():
+                    result = self._pixy.set_servos(int(new_pan), int(new_tilt))
+                    
+                    # Update component states
+                    self.components['current_pan'] = new_pan
+                    self.components['current_tilt'] = new_tilt
+                    self.components['target_pan'] = new_pan
+                    self.components['target_tilt'] = new_tilt
+                    
+                    # Update status
+                    self.query_one(StatusWidget).update_status([
+                        status_message,
+                        f"Applied servo positions: pan={new_pan}, tilt={new_tilt}"
+                    ])
+            else:
+                # Update status even in test mode
+                self.query_one(StatusWidget).update_status([
+                    status_message + " (Test Mode)",
+                    "Pixy module not available for direct servo control"
+                ])
+                
+        except Exception as e:
+            # Log error and update status
+            import traceback
+            traceback.print_exc()
+            self.query_one(StatusWidget).update_status([
+                f"Error controlling servo: {str(e)}",
+                "Check connections and try again"
+            ])
     
     # Action handlers for key bindings
     def action_pan_left(self):
