@@ -34,19 +34,11 @@ class PreviewWidget(Static):
         self.frames_processed = 0
         
     def update_frame(self, frame):
-        """Update the frame to display."""
-        import logging
-        
-        if frame is None:
-            logging.debug("Received None frame in update_frame")
-            return
-            
+        """Update the frame to be displayed."""
         try:
-            # Copy the frame to avoid reference issues
-            self.frame = frame.copy()
-            
-            # Log frame details occasionally
+            self.frame = frame
             self.frames_processed += 1
+            
             if self.frames_processed % 30 == 0:  # Every 30 frames
                 logging.info(f"PreviewWidget received frame: shape={frame.shape}, dtype={frame.dtype}, min={frame.min()}, max={frame.max()}")
             
@@ -55,9 +47,9 @@ class PreviewWidget(Static):
                 logging.debug("Converting single channel frame to BGR")
                 self.frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
             elif frame.shape[2] == 3:
-                # Already a 3-channel image, but make sure it's BGR not RGB
-                # This is a no-op if already BGR, but converts if RGB
-                self.frame = frame.copy()  # Keep as is, conversion happens in render
+                # Already a 3-channel image, assume it's BGR (OpenCV format)
+                # No conversion needed as we expect BGR from the frame provider
+                self.frame = frame
             
             # Force refresh to update the display
             self.refresh()
@@ -72,82 +64,77 @@ class PreviewWidget(Static):
         self.refresh()
     
     def render(self):
-        """Render the current frame."""
+        """Render the preview widget."""
         import logging
-        logging.info(f"=== PREVIEW WIDGET RENDER ===")
-        logging.info(f"Preview mode: {self.preview_mode}")
-        logging.info(f"Frame is None: {self.frame is None}")
+        import time
         
+        # Log the current preview mode
+        if self.frames_processed % 100 == 0:  # Every 100 frames
+            logging.debug(f"PreviewWidget render: mode={self.preview_mode}, frame={'None' if self.frame is None else self.frame.shape}")
+        
+        # Check if we have a frame and preview is enabled
         if self.frame is None or self.preview_mode == "off":
-            logging.info("No frame or preview mode off - returning empty panel")
-            return Panel(
-                Align.center("[No preview available]", vertical="middle"),
-                title="Preview",
-                border_style="blue"
-            )
+            return Panel("No preview available", border_style="red")
         
+        # Handle terminal preview mode
         if self.preview_mode == "terminal":
             try:
-                logging.info("Converting frame to RGB for terminal display")
-                # Make sure we're working with a color frame
-                if len(self.frame.shape) == 2:  # Grayscale
-                    rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_GRAY2RGB)
-                elif self.frame.shape[2] == 3:  # Color
-                    # Convert BGR to RGB for display
-                    rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
+                # Convert frame to RGB for terminal display
+                # First check if frame is BGR (OpenCV format) and convert to RGB
+                if len(self.frame.shape) == 3 and self.frame.shape[2] == 3:
+                    # Convert BGR to RGB for terminal display
+                    frame_rgb = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
+                    logging.debug("Converted BGR frame to RGB for terminal display")
+                elif len(self.frame.shape) == 2:
+                    # Convert grayscale to RGB
+                    frame_rgb = cv2.cvtColor(self.frame, cv2.COLOR_GRAY2RGB)
+                    logging.debug("Converted grayscale frame to RGB for terminal display")
                 else:
-                    logging.warning(f"Unexpected frame shape: {self.frame.shape}")
-                    rgb_frame = self.frame.copy()
+                    # Use as is
+                    frame_rgb = self.frame
                 
-                # Get terminal size for appropriate sizing
+                # Get terminal size for appropriate resizing
                 try:
-                    term_width, term_height = os.get_terminal_size()
-                    width = min(60, term_width - 20)
-                    height = min(30, term_height - 15)
-                    # Ensure height is even when using Unicode mode
-                    if height % 2 != 0:
-                        height += 1
-                    logging.info(f"Terminal size: {term_width}x{term_height}, using preview size: {width}x{height}")
-                except (OSError, AttributeError) as size_err:
-                    # Fallback if terminal size can't be determined
-                    width, height = 40, 20  # Ensure default is even
-                    logging.info(f"Error getting terminal size: {size_err}, using fallback size: {width}x{height}")
+                    import shutil
+                    terminal_width, terminal_height = shutil.get_terminal_size()
+                    # Adjust for panel borders and other UI elements
+                    max_width = max(10, terminal_width - 10)
+                    max_height = max(5, terminal_height - 10)
+                except Exception as e:
+                    logging.debug(f"Error getting terminal size: {e}, using defaults")
+                    max_width, max_height = 60, 20
+                
+                # Log original and target dimensions
+                logging.debug(f"Original frame shape: {frame_rgb.shape}")
+                
+                # Calculate aspect ratio and resize
+                aspect_ratio = frame_rgb.shape[1] / frame_rgb.shape[0]
+                new_height = min(max_height, frame_rgb.shape[0])
+                new_width = min(max_width, int(new_height * aspect_ratio))
+                
+                # Ensure minimum size
+                new_width = max(4, new_width)
+                new_height = max(4, new_height)
                 
                 # Resize the frame
-                logging.info(f"Original frame shape: {self.frame.shape}")
-                resized_frame = cv2.resize(rgb_frame, (width, height))
-                logging.info(f"Resized frame shape: {resized_frame.shape}")
+                resized_frame = cv2.resize(frame_rgb, (new_width, new_height))
+                logging.debug(f"Resized frame shape: {resized_frame.shape}")
                 
                 # Convert to ASCII/ANSI art
-                logging.info("Converting to terminal image with climage")
-                output_str = climage.convert_array(
-                    resized_frame,
-                    is_unicode=True,
-                    is_256color=True,
-                    is_truecolor=False
-                )
+                import climage
+                output_string = climage.convert(resized_frame, is_unicode=True, width=new_width)
                 
-                logging.info(f"Output string length: {len(output_str) if output_str else 0}")
-                return Panel(
-                    output_str,
-                    title="Preview",
-                    border_style="green"
-                )
+                # Return the panel with the image
+                return Panel(output_string, title="Preview", border_style="green")
             except Exception as e:
-                logging.error(f"Error in terminal preview rendering: {str(e)}")
-                logging.error(f"Error details: {traceback.format_exc()}")
-                return Panel(
-                    f"Error rendering preview: {str(e)}",
-                    title="Preview Error",
-                    border_style="red"
-                )
-        else:
-            logging.info(f"Unsupported preview mode: {self.preview_mode}")
-            return Panel(
-                Align.center(f"Preview mode: {self.preview_mode}", vertical="middle"),
-                title="Preview",
-                border_style="yellow"
-            )
+                logging.error(f"Error rendering preview: {e}")
+                import traceback
+                logging.error(traceback.format_exc())
+                return Panel(f"Error rendering preview: {e}", border_style="red")
+        
+        # Handle unsupported preview modes
+        logging.warning(f"Unsupported preview mode: {self.preview_mode}")
+        return Panel(f"Unsupported preview mode: {self.preview_mode}", border_style="yellow")
 
 class StatusWidget(Static):
     """Widget to display status information."""
@@ -405,30 +392,56 @@ class ServoApp(App):
                 
                 # Import pixy with suppression if available
                 try:
-                    from video_servo_interface import pixy, suppress_pixy_output
+                    from video_servo_interface import pixy, suppress_pixy_output, init_pixy_with_suppression
                     has_pixy = True
                     
                     # CRITICAL: Properly initialize Pixy camera for video capture
                     logging.info("Initializing Pixy camera for video capture")
                     try:
+                        # Set debug level to false
+                        pixy.set_debug(False)
+                        logging.info("Set pixy debug to False")
+                        
+                        # Initialize Pixy2 with all debug suppressed
+                        logging.info("Initializing Pixy2...")
+                        init_result = init_pixy_with_suppression()
+                        if init_result < 0:
+                            logging.error(f"Failed to initialize Pixy2 with error code: {init_result}")
+                            raise Exception(f"Pixy2 initialization failed with code: {init_result}")
+                        
+                        logging.info(f"Pixy2 initialized successfully with result: {init_result}")
+                        
+                        # Switch to video mode
+                        logging.info("Switching Pixy to video mode")
                         with suppress_pixy_output():
-                            # Set debug level
-                            pixy.set_debug(0)
-                            
-                            # Change to video program
-                            logging.info("Switching Pixy to video mode")
                             program_result = pixy.change_prog("video")
                             if program_result < 0:
                                 logging.error(f"Failed to switch to video mode: {program_result}")
-                            
-                            # Stop any running program to ensure clean state
-                            logging.info("Stopping current Pixy program")
+                                raise Exception(f"Failed to switch to video mode: {program_result}")
+                        
+                        # Stop any running program to ensure clean state
+                        logging.info("Stopping current Pixy program")
+                        with suppress_pixy_output():
                             pixy.stop()
+                        
+                        # Get frame dimensions
+                        with suppress_pixy_output():
+                            FRAME_WIDTH = pixy.get_raw_frame_width()
+                            FRAME_HEIGHT = pixy.get_raw_frame_height()
+                            logging.info(f"Frame dimensions: {FRAME_WIDTH}x{FRAME_HEIGHT}")
                             
-                            # Small delay to ensure camera is ready
-                            time.sleep(0.1)
+                        # Create frame buffer
+                        frame_buffer = pixy.RawFrame(FRAME_WIDTH * FRAME_HEIGHT)
+                        logging.info("Created frame buffer")
+                        
+                        # Small delay to ensure camera is ready
+                        time.sleep(0.1)
                     except Exception as init_error:
                         logging.error(f"Error initializing Pixy camera: {init_error}")
+                        import traceback
+                        logging.error(traceback.format_exc())
+                        has_pixy = False
+                        self.create_test_pattern()
                         
                 except ImportError:
                     has_pixy = False
@@ -470,60 +483,36 @@ class ServoApp(App):
                             # Reset error count on success
                             error_count = 0
                             
-                            # Convert raw frame to NumPy array and reshape to 2D
+                            # Convert raw frame to RGB using bayer_to_rgb
                             try:
-                                # Check if frame_buffer is a RawFrame from pixy
-                                if hasattr(frame_buffer, '__getitem__') and hasattr(frame_buffer, 'cast'):
-                                    logging.debug("Converting RawFrame using manual iteration")
-                                    # Try to get frame dimensions
-                                    try:
-                                        width = pixy.get_raw_frame_width()
-                                        height = pixy.get_raw_frame_height()
-                                        frame_size = width * height
-                                        logging.debug(f"Frame dimensions from pixy: {width}x{height}")
-                                    except Exception as e:
-                                        logging.debug(f"Error getting dimensions from pixy: {e}, using defaults")
-                                        frame_size = FRAME_WIDTH * FRAME_HEIGHT
-                                    
-                                    # Create a numpy array and copy data from RawFrame
-                                    frame_np = np.zeros(frame_size, dtype=np.uint8)
-                                    for i in range(min(frame_size, len(frame_np))):
+                                # Import bayer_to_rgb function if available
+                                try:
+                                    from video_servo_interface import bayer_to_rgb
+                                    # Convert directly from RawFrame to RGB
+                                    frame_rgb = bayer_to_rgb(frame_buffer, FRAME_WIDTH, FRAME_HEIGHT)
+                                    # Convert to BGR for OpenCV compatibility
+                                    frame_rgb = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
+                                    logging.debug("Successfully converted frame using bayer_to_rgb")
+                                except ImportError:
+                                    logging.warning("bayer_to_rgb function not available, using fallback method")
+                                    # Fallback to manual conversion
+                                    frame_np = np.zeros(FRAME_WIDTH * FRAME_HEIGHT, dtype=np.uint8)
+                                    for i in range(min(FRAME_WIDTH * FRAME_HEIGHT, len(frame_np))):
                                         try:
                                             frame_np[i] = frame_buffer[i]
                                         except Exception as e:
                                             logging.error(f"Error accessing RawFrame at index {i}: {e}")
                                             break
-                                else:
-                                    # Fallback to direct conversion
-                                    logging.debug("Attempting direct buffer conversion")
-                                    frame_np = np.frombuffer(frame_buffer, dtype=np.uint8)
-                                
-                                # Reshape to 2D
-                                frame_np = frame_np[:FRAME_WIDTH * FRAME_HEIGHT].reshape((FRAME_HEIGHT, FRAME_WIDTH))
+                                    # Reshape to 2D
+                                    frame_np = frame_np.reshape((FRAME_HEIGHT, FRAME_WIDTH))
+                                    # Convert to BGR for OpenCV compatibility
+                                    frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
                             except Exception as e:
                                 logging.error(f"Error converting frame buffer: {e}")
                                 logging.error(f"Frame buffer type: {type(frame_buffer)}")
                                 logging.error(f"Frame buffer attributes: {dir(frame_buffer)}")
                                 time.sleep(0.1)  # Short delay before retry
                                 continue
-                            
-                            # Convert to RGB format (repeat the grayscale channel for RGB)
-                            # First check if frame is grayscale
-                            if len(frame_np.shape) == 2 or (len(frame_np.shape) == 3 and frame_np.shape[2] == 1):
-                                # Convert grayscale to BGR for OpenCV compatibility
-                                frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
-                                logging.debug("Converted grayscale frame to BGR")
-                            elif len(frame_np.shape) == 3 and frame_np.shape[2] == 3:
-                                # If already RGB, convert to BGR for OpenCV compatibility
-                                frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_RGB2BGR)
-                                logging.debug("Converted RGB frame to BGR")
-                            else:
-                                logging.warning(f"Unexpected frame shape: {frame_np.shape}, attempting conversion")
-                                # Try to handle unexpected formats
-                                if len(frame_np.shape) == 3 and frame_np.shape[2] > 3:
-                                    # Take first 3 channels if more than 3
-                                    frame_np = frame_np[:, :, :3]
-                                frame_rgb = frame_np.copy()
                             
                             # Log occasional frame details for debugging
                             frames_processed += 1
