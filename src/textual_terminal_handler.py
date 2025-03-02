@@ -475,7 +475,7 @@ class ServoApp(App):
         color: $fg0;
         text-align: center;
         text-style: bold;
-        border-bottom: wide $aqua;
+        border-bottom: solid $aqua;
     }
 
     #header-container {
@@ -485,7 +485,7 @@ class ServoApp(App):
         color: $fg0;
         text-align: center;
         text-style: bold;
-        border-bottom: wide $aqua;
+        border-bottom: solid $aqua;
         column-span: 2;
     }
 
@@ -504,14 +504,14 @@ class ServoApp(App):
         height: 100%;
         min-height: 12;
         background: $bg;
-        border: thick $bg3;
+        border: solid $bg3;
         padding: 0;
     }
 
     .preview-frame {
         width: 100%;
         height: 100%;
-        border: wide $bg2;
+        border: solid $bg2;
         background: $bg0;
     }
 
@@ -524,7 +524,7 @@ class ServoApp(App):
     #status-container {
         layout: vertical;
         background: $bg1;
-        border: thick $bg3;
+        border: solid $bg3;
         padding: 1;
         height: 100%;
         min-height: 12;
@@ -532,7 +532,7 @@ class ServoApp(App):
 
     .status-section {
         height: auto;
-        border: wide $bg2;
+        border: solid $bg2;
         margin-bottom: 1;
         padding: 1;
     }
@@ -574,7 +574,7 @@ class ServoApp(App):
         height: 7;
         min-height: 7;
         background: $bg1;
-        border: thick $bg3;
+        border: solid $bg3;
         padding: 1;
         column-span: 2;
     }
@@ -584,7 +584,7 @@ class ServoApp(App):
         min-width: 16;
         background: $control-button;
         color: $fg2;
-        border: tall $bg3;
+        border: solid $bg3;
     }
 
     .control-button:hover {
@@ -610,7 +610,7 @@ class ServoApp(App):
         text-style: bold blink;
         text-align: center;
         padding: 0 1;
-        border: wide $recording-indicator;
+        border: solid $recording-indicator;
     }
 
     /* FPS display */
@@ -623,7 +623,7 @@ class ServoApp(App):
     /* Status widget styling */
     StatusWidget {
         background: $bg;
-        border: wide $bg3;
+        border: solid $bg3;
         color: $fg;
         padding: 1;
         height: 100%;
@@ -632,7 +632,7 @@ class ServoApp(App):
     /* Preview widget styling */
     PreviewWidget {
         background: $bg0;
-        border: wide $bg3;
+        border: solid $bg3;
         height: 100%;
     }
 
@@ -648,7 +648,7 @@ class ServoApp(App):
     Panel {
         background: $bg1;
         color: $fg;
-        border: wide $bg3;
+        border: solid $bg3;
     }
 
     /* Label styling */
@@ -660,7 +660,7 @@ class ServoApp(App):
     Footer {
         background: $bg1;
         color: $fg4;
-        border-top: wide $bg3;
+        border-top: solid $bg3;
     }
 
     /* Static widget base styling */
