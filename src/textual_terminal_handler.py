@@ -470,6 +470,14 @@ class ServoApp(App):
     }
 
     /* Header styling */
+    Header {
+        background: $bg1;
+        color: $fg0;
+        text-align: center;
+        text-style: bold;
+        border-bottom: wide $aqua;
+    }
+
     #header-container {
         dock: top;
         height: 3;
@@ -634,6 +642,40 @@ class ServoApp(App):
         color: $fg;
         height: auto;
         padding: 1;
+    }
+
+    /* Panel styling */
+    Panel {
+        background: $bg1;
+        color: $fg;
+        border: wide $bg3;
+    }
+
+    /* Label styling */
+    Label {
+        color: $fg;
+    }
+
+    /* Footer styling */
+    Footer {
+        background: $bg1;
+        color: $fg4;
+        border-top: wide $bg3;
+    }
+
+    /* Static widget base styling */
+    Static {
+        color: $fg;
+    }
+
+    /* Container styling */
+    Container {
+        background: $bg0;
+    }
+
+    /* Horizontal and Vertical containers */
+    Horizontal, Vertical {
+        background: transparent;
     }
     """
     
