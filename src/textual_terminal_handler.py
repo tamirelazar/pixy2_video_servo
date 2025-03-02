@@ -99,16 +99,23 @@ class PreviewWidget(Static):
                     terminal_width, terminal_height = shutil.get_terminal_size()
                     # Adjust for panel borders and other UI elements
                     max_width = max(10, terminal_width - 10)
-                    max_height = max(5, terminal_height - 10)
+                    
+                    # Ensure we never subtract more than (terminal_height - 4) to keep at least 4 rows
+                    ui_overhead = min(10, terminal_height - 4)
+                    max_height = max(4, terminal_height - ui_overhead)
+                    
+                    # Log terminal and preview dimensions for debugging
+                    logging.info(f"Terminal size: {terminal_width}x{terminal_height}, using preview size: {max_width}x{max_height}")
                 except Exception as e:
                     logging.debug(f"Error getting terminal size: {e}, using defaults")
                     max_width, max_height = 60, 20
                 
                 # Log original and target dimensions
-                logging.debug(f"Original frame shape: {frame_rgb.shape}")
+                logging.info(f"Original frame shape: {frame_rgb.shape}")
                 
                 # Calculate aspect ratio and resize
                 aspect_ratio = frame_rgb.shape[1] / frame_rgb.shape[0]
+                # Ensure new_height is always positive
                 new_height = min(max_height, frame_rgb.shape[0])
                 new_width = min(max_width, int(new_height * aspect_ratio))
                 
@@ -116,13 +123,36 @@ class PreviewWidget(Static):
                 new_width = max(4, new_width)
                 new_height = max(4, new_height)
                 
+                # Additional safety check to ensure positive dimensions
+                if new_width <= 0 or new_height <= 0:
+                    logging.warning(f"Invalid dimensions calculated: {new_width}x{new_height}, using minimum values")
+                    new_width = max(4, new_width)
+                    new_height = max(4, new_height)
+                
+                # Log final dimensions before resize
+                logging.info(f"Resizing frame to: {new_width}x{new_height}")
+                
                 # Resize the frame
                 resized_frame = cv2.resize(frame_rgb, (new_width, new_height))
                 logging.debug(f"Resized frame shape: {resized_frame.shape}")
                 
+                # Ensure we have an even number of rows for unicode conversion
+                if resized_frame.shape[0] % 2 != 0:
+                    logging.info(f"Adjusting frame with odd number of rows ({resized_frame.shape[0]}) to even")
+                    # Create a new frame with an even number of rows by adding one row
+                    even_rows = resized_frame.shape[0] + 1
+                    resized_frame = cv2.resize(frame_rgb, (new_width, even_rows))
+                    logging.debug(f"Adjusted frame shape: {resized_frame.shape}")
+                
                 # Convert to ASCII/ANSI art
                 import climage
-                output_string = climage.convert(resized_frame, is_unicode=True, width=new_width)
+                try:
+                    output_string = climage.convert_array(resized_frame, is_unicode=True)
+                except ValueError as e:
+                    logging.error(f"Error in climage conversion: {e}")
+                    # Fallback to non-unicode mode if unicode conversion fails
+                    output_string = climage.convert_array(resized_frame, is_unicode=False)
+                    logging.info("Fallback to non-unicode mode successful")
                 
                 # Return the panel with the image
                 return Panel(output_string, title="Preview", border_style="green")
