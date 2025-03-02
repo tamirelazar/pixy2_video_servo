@@ -139,23 +139,53 @@ class PreviewWidget(Static):
                 # Ensure we have an even number of rows for unicode conversion
                 if resized_frame.shape[0] % 2 != 0:
                     logging.info(f"Adjusting frame with odd number of rows ({resized_frame.shape[0]}) to even")
-                    # Create a new frame with an even number of rows by adding one row
+                    # FIX: Create a new frame with an even number of rows by duplicating the last row
+                    # instead of resizing from the original frame
                     even_rows = resized_frame.shape[0] + 1
-                    resized_frame = cv2.resize(frame_rgb, (new_width, even_rows))
+                    # Create a new frame with one more row
+                    even_frame = np.zeros((even_rows, new_width, 3), dtype=np.uint8)
+                    # Copy the existing content
+                    even_frame[:resized_frame.shape[0], :, :] = resized_frame
+                    # Duplicate the last row
+                    even_frame[resized_frame.shape[0], :, :] = resized_frame[resized_frame.shape[0]-1, :, :]
+                    resized_frame = even_frame
                     logging.debug(f"Adjusted frame shape: {resized_frame.shape}")
                 
                 # Convert to ASCII/ANSI art
                 import climage
                 try:
-                    output_string = climage.convert_array(resized_frame, is_unicode=True)
+                    # FIX: Use non-unicode mode to avoid escape code issues
+                    output_string = climage.convert_array(
+                        resized_frame, 
+                        is_unicode=False,  # Use ASCII mode instead of Unicode
+                        is_truecolor=True,  # Use true color for better quality
+                        is_256color=False,
+                        is_8color=False
+                    )
+                    
+                    # FIX: Create a Rich Text object with markup disabled to prevent escaping
+                    from rich.text import Text
+                    output_text = Text.from_ansi(output_string)
+                    
+                    # Return the panel with the image
+                    return Panel(output_text, title="Preview", border_style="green")
                 except ValueError as e:
                     logging.error(f"Error in climage conversion: {e}")
-                    # Fallback to non-unicode mode if unicode conversion fails
-                    output_string = climage.convert_array(resized_frame, is_unicode=False)
-                    logging.info("Fallback to non-unicode mode successful")
+                    # Fallback to even simpler mode if conversion fails
+                    try:
+                        output_string = climage.convert_array(
+                            resized_frame, 
+                            is_unicode=False,
+                            is_truecolor=False,
+                            is_256color=True,
+                            is_8color=False
+                        )
+                        output_text = Text.from_ansi(output_string)
+                        return Panel(output_text, title="Preview (256 color fallback)", border_style="yellow")
+                    except Exception as e2:
+                        logging.error(f"Fallback conversion also failed: {e2}")
+                        return Panel(f"Error rendering preview: {e}", border_style="red")
                 
-                # Return the panel with the image
-                return Panel(output_string, title="Preview", border_style="green")
             except Exception as e:
                 logging.error(f"Error rendering preview: {e}")
                 import traceback
