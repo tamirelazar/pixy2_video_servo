@@ -8,6 +8,8 @@ import climage
 import threading
 import time
 import traceback
+import logging
+import psutil  # Add import for memory tracking
 from textual.app import App
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Static, Header, Footer, Label
@@ -20,9 +22,30 @@ from rich.text import Text
 from rich.align import Align
 import numpy as np
 from video_servo_interface import ensure_output_dir, combine_audio_video, CONFIG
+from PIL import Image  # Add PIL.Image import for textual-imageview
+import gc
+import queue
 
 # Create a console for rich output
 console = Console()
+
+# Import the textual-imageview components
+from textual_imageview.viewer import ImageViewer
+from textual_imageview.img import ImageView
+
+# Add frame timing tracking
+frame_times = []
+def track_frame_timing():
+    frame_times.append(time.time())
+    if len(frame_times) > 100:
+        intervals = [frame_times[i+1] - frame_times[i] for i in range(len(frame_times)-1)]
+        logging.info(f"Frame timing stats: avg={sum(intervals)/len(intervals):.3f}s, min={min(intervals):.3f}s, max={max(intervals):.3f}s")
+        frame_times.clear()
+
+def log_memory_usage():
+    """Log current memory usage of the process"""
+    process = psutil.Process(os.getpid())
+    logging.info(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.2f} MB")
 
 class PreviewWidget(Static):
     """Widget to display image preview."""
@@ -32,35 +55,128 @@ class PreviewWidget(Static):
         self.frame = None
         self.preview_mode = "terminal"
         self.frames_processed = 0
+        self.image_viewer = None  # Will store the ImageViewer when in normal mode
+        self.pil_image = None  # Will store the PIL Image for normal mode
         
     def update_frame(self, frame):
         """Update the frame to be displayed."""
         try:
+            # Log memory usage before frame processing
+            log_memory_usage()
+            
             self.frame = frame
             self.frames_processed += 1
             
-            if self.frames_processed % 30 == 0:  # Every 30 frames
-                logging.info(f"PreviewWidget received frame: shape={frame.shape}, dtype={frame.dtype}, min={frame.min()}, max={frame.max()}")
+            # Add detailed frame logging
+            if frame is not None:
+                logging.info(f"Frame received - Shape: {frame.shape}, Type: {frame.dtype}, Range: [{frame.min()}, {frame.max()}]")
+                logging.info(f"Frame channels: {frame.shape[2] if len(frame.shape) > 2 else 1}")
+                logging.info(f"Frame memory size: {frame.nbytes / 1024:.2f} KB")
             
+            if self.frames_processed % 30 == 0:  # Every 30 frames
+                logging.info(f"PreviewWidget received frame: shape={frame.shape if frame is not None else 'None'}, dtype={frame.dtype if frame is not None else 'None'}, min={frame.min() if frame is not None else 'None'}, max={frame.max() if frame is not None else 'None'}")
+            
+            # Check if frame is None and log it
+            if frame is None:
+                logging.warning("PreviewWidget received None frame")
+                self.refresh()
+                return
+                
             # Ensure frame is in BGR format for OpenCV compatibility
             if len(frame.shape) == 2:  # Single channel (grayscale)
                 logging.debug("Converting single channel frame to BGR")
                 self.frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+                logging.info(f"Converted grayscale frame to BGR: shape={self.frame.shape}")
             elif frame.shape[2] == 3:
                 # Already a 3-channel image, assume it's BGR (OpenCV format)
-                # No conversion needed as we expect BGR from the frame provider
+                logging.debug("Frame already in BGR format")
                 self.frame = frame
+            
+            # For normal mode, also create a PIL image
+            if self.preview_mode == "normal" and self.frame is not None:
+                try:
+                    # Log pre-conversion stats
+                    logging.info(f"Pre-conversion frame stats: min={frame.min()}, max={frame.max()}")
+                    
+                    # Convert BGR to RGB for PIL
+                    rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
+                    logging.info(f"RGB conversion successful: shape={rgb_frame.shape}")
+                    
+                    # Create PIL Image
+                    self.pil_image = Image.fromarray(rgb_frame)
+                    logging.debug(f"Created PIL image: size={self.pil_image.size}, mode={self.pil_image.mode}")
+                    
+                    # Create or update ImageViewer
+                    if self.image_viewer is None:
+                        logging.debug("Creating new ImageViewer")
+                        self.image_viewer = ImageViewer(self.pil_image)
+                        self.mount(self.image_viewer)
+                        logging.debug("ImageViewer mounted")
+                    else:
+                        # We need to create a new ImageViewer for each frame
+                        logging.debug("Updating existing ImageViewer")
+                        self.image_viewer.remove()
+                        self.image_viewer = ImageViewer(self.pil_image)
+                        self.mount(self.image_viewer)
+                        logging.debug("ImageViewer updated and remounted")
+                        
+                    # Log widget state
+                    logging.info(f"Widget state - mounted: {self.image_viewer is not None}")
+                    logging.info(f"Widget update count: {self.frames_processed}")
+                    
+                except Exception as e:
+                    logging.error(f"Error creating PIL image: {e}")
+                    logging.error(traceback.format_exc())
+                    self.pil_image = None
+            
+            # Track frame timing
+            track_frame_timing()
+            
+            # Log memory usage after frame processing
+            log_memory_usage()
             
             # Force refresh to update the display
             self.refresh()
+            
         except Exception as e:
             logging.error(f"Error in update_frame: {e}")
-            import traceback
             logging.error(traceback.format_exc())
+            
+            # Additional error context
+            if frame is not None:
+                logging.error(f"Frame info during error: shape={frame.shape}, dtype={frame.dtype}")
+            logging.error(f"Preview mode during error: {self.preview_mode}")
+            logging.error(f"Frames processed before error: {self.frames_processed}")
     
     def set_preview_mode(self, mode):
         """Set the preview mode."""
+        old_mode = self.preview_mode
         self.preview_mode = mode
+        
+        # If switching to normal mode, initialize the ImageViewer if we have a frame
+        if mode == "normal" and old_mode != "normal" and self.frame is not None:
+            try:
+                # Convert BGR to RGB for PIL
+                rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
+                # Create PIL Image
+                self.pil_image = Image.fromarray(rgb_frame)
+                # Create ImageViewer and mount it
+                if self.image_viewer is not None:
+                    self.image_viewer.remove()
+                self.image_viewer = ImageViewer(self.pil_image)
+                self.mount(self.image_viewer)
+            except Exception as e:
+                logging.error(f"Error initializing ImageViewer: {e}")
+                self.image_viewer = None
+                self.pil_image = None
+        # If switching away from normal mode, unmount the ImageViewer
+        elif mode != "normal" and old_mode == "normal" and self.image_viewer is not None:
+            try:
+                self.image_viewer.remove()
+                self.image_viewer = None
+            except Exception as e:
+                logging.error(f"Error removing ImageViewer: {e}")
+        
         self.refresh()
     
     def render(self):
@@ -74,7 +190,25 @@ class PreviewWidget(Static):
         
         # Check if we have a frame and preview is enabled
         if self.frame is None or self.preview_mode == "off":
+            # If we have an image viewer mounted, unmount it
+            if self.image_viewer is not None:
+                try:
+                    self.image_viewer.remove()
+                    self.image_viewer = None
+                except Exception as e:
+                    logging.error(f"Error removing ImageViewer: {e}")
+            
             return Panel("No preview available", border_style="red")
+        
+        # Handle normal preview mode using textual-imageview
+        if self.preview_mode == "normal":
+            # The actual rendering is handled by the mounted ImageViewer widget
+            # We just return an empty container to allow the ImageViewer to be seen
+            if self.image_viewer is None:
+                return Panel("Initializing normal preview...", border_style="yellow")
+            else:
+                # Return an empty panel - the ImageViewer is already mounted
+                return ""
         
         # Handle terminal preview mode
         if self.preview_mode == "terminal":
@@ -185,12 +319,11 @@ class PreviewWidget(Static):
                     except Exception as e2:
                         logging.error(f"Fallback conversion also failed: {e2}")
                         return Panel(f"Error rendering preview: {e}", border_style="red")
-                
             except Exception as e:
-                logging.error(f"Error rendering preview: {e}")
+                logging.error(f"Error in terminal preview rendering: {e}")
                 import traceback
                 logging.error(traceback.format_exc())
-                return Panel(f"Error rendering preview: {e}", border_style="red")
+                return Panel(f"Error: {e}", border_style="red")
         
         # Handle unsupported preview modes
         logging.warning(f"Unsupported preview mode: {self.preview_mode}")
@@ -352,7 +485,7 @@ class ServoApp(App):
             self.initialize_components()
         else:
             # Create test pattern if no components
-            self.create_test_pattern()
+            self.create_test_pattern("A")  # Pattern A for no components
     
     def initialize_components(self):
         """Initialize components for servo control."""
@@ -376,27 +509,117 @@ class ServoApp(App):
         # Start a background worker to handle servo updates
         self.start_capture_loop()
     
-    def create_test_pattern(self):
-        """Create a test pattern for preview."""
+    def create_test_pattern(self, pattern_type="A"):
+        """Create a test pattern for preview.
+        
+        Pattern types:
+        - "A": No components available (called from on_mount)
+        - "B": Pixy module import error
+        - "C": Pixy camera initialization error
+        - "D": No frame buffer available
+        """
         # Create a simple test pattern
         width, height = 320, 240
         frame = np.zeros((height, width, 3), dtype=np.uint8)
         
-        # Draw a colorful test pattern
-        for y in range(height):
-            for x in range(width):
-                frame[y, x, 0] = x % 256  # Blue
-                frame[y, x, 1] = y % 256  # Green
-                frame[y, x, 2] = (x + y) % 256  # Red
+        # Different patterns for each type
+        if pattern_type == "A":
+            # Pattern A: Red with white horizontal stripes
+            frame[:, :, 2] = 180  # Red channel base
+            # Add horizontal stripes
+            for y in range(0, height, 20):
+                frame[y:y+10, :, :] = 255  # White stripes
+            message = "Test Pattern A: No Components"
+            color = (0, 0, 0)  # Black text
+            
+        elif pattern_type == "B":
+            # Pattern B: Green with checkerboard pattern
+            frame[:, :, 1] = 180  # Green channel base
+            # Create checkerboard
+            square_size = 40
+            for y in range(0, height, square_size):
+                for x in range(0, width, square_size):
+                    if (x // square_size + y // square_size) % 2 == 0:
+                        frame[y:min(y+square_size, height), x:min(x+square_size, width), :] = 255  # White squares
+            message = "Test Pattern B: Pixy Import Error"
+            color = (0, 0, 0)  # Black text
+            
+        elif pattern_type == "C":
+            # Pattern C: Blue with white vertical stripes
+            frame[:, :, 0] = 180  # Blue channel base
+            # Add vertical stripes
+            for x in range(0, width, 40):
+                frame[:, x:x+20, :] = 255  # White stripes
+            message = "Test Pattern C: Pixy Init Error"
+            color = (0, 0, 0)  # Black text
+            
+        elif pattern_type == "D":
+            # Pattern D: Yellow with diagonal pattern
+            frame[:, :, 1] = 180  # Green channel 
+            frame[:, :, 2] = 180  # Red channel (creates yellow)
+            # Add diagonal lines
+            for i in range(-height, width+height, 20):
+                # Draw diagonal line
+                for j in range(height):
+                    x = i + j
+                    if 0 <= x < width:
+                        frame[j, x, :] = 0  # Black diagonal lines
+            message = "Test Pattern D: No Frame Buffer"
+            color = (0, 0, 255)  # Red text
+            
+        else:
+            # Default pattern: Gradient
+            for y in range(height):
+                for x in range(width):
+                    frame[y, x, 0] = x * 255 // width  # Blue gradient
+                    frame[y, x, 1] = y * 255 // height  # Green gradient
+                    frame[y, x, 2] = ((x + y) * 255) // (width + height)  # Red gradient
+            message = f"Test Pattern: {pattern_type}"
+            color = (255, 255, 255)  # White text
         
-        # Draw text on the image
+        # Draw the pattern type as a large letter in the center
+        font_scale = 8.0
+        thickness = 8
+        text_size = cv2.getTextSize(pattern_type, cv2.FONT_HERSHEY_SIMPLEX, font_scale, thickness)[0]
+        text_x = (width - text_size[0]) // 2
+        text_y = (height + text_size[1]) // 2
+        
+        # Add black background for the letter to make it stand out
+        cv2.putText(
+            frame,
+            pattern_type,
+            (text_x+3, text_y+3),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            font_scale,
+            (0, 0, 0),  # Black shadow
+            thickness+4
+        )
+        
+        # Draw the letter
+        cv2.putText(
+            frame,
+            pattern_type,
+            (text_x, text_y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            font_scale,
+            (255, 255, 255),  # White for all letters to ensure visibility
+            thickness
+        )
+        
+        # Draw explanatory text with a background box for better readability
+        # First draw a semi-transparent background rect
+        text_bg = frame.copy()
+        cv2.rectangle(text_bg, (10, 10), (width-10, 50), (0, 0, 0), -1)  # Black background
+        frame = cv2.addWeighted(text_bg, 0.7, frame, 0.3, 0)  # Blend
+        
+        # Draw the message text
         cv2.putText(
             frame, 
-            "Textual UI Test Pattern", 
-            (20, 30), 
+            message, 
+            (20, 35), 
             cv2.FONT_HERSHEY_SIMPLEX, 
-            0.7, 
-            (255, 255, 255), 
+            0.8, 
+            (255, 255, 255),  # White text
             2
         )
         
@@ -405,8 +628,8 @@ class ServoApp(App):
         
         # Update status
         self.query_one(StatusWidget).update_status([
-            "Test Pattern Mode",
-            "No servo components available",
+            f"Test Pattern {pattern_type} Mode",
+            message,
             "Press keys to see controls highlight",
             "Press 'p' to toggle preview mode",
             "Press 'q' to quit"
@@ -458,55 +681,63 @@ class ServoApp(App):
                     # CRITICAL: Properly initialize Pixy camera for video capture
                     logging.info("Initializing Pixy camera for video capture")
                     try:
+                        # Log initial state
+                        logging.info("Starting Pixy video mode sequence")
+                        log_memory_usage()
+                        
                         # Set debug level to false
                         pixy.set_debug(False)
                         logging.info("Set pixy debug to False")
                         
-                        # Initialize Pixy2 with all debug suppressed
-                        logging.info("Initializing Pixy2...")
-                        init_result = init_pixy_with_suppression()
-                        if init_result < 0:
-                            logging.error(f"Failed to initialize Pixy2 with error code: {init_result}")
-                            raise Exception(f"Pixy2 initialization failed with code: {init_result}")
+                        # SKIP INITIALIZATION since the device is already connected for servos
+                        logging.info("Device already connected for servos, skipping initialization")
                         
-                        logging.info(f"Pixy2 initialized successfully with result: {init_result}")
-                        
-                        # Switch to video mode
+                        # Switch directly to video mode
                         logging.info("Switching Pixy to video mode")
                         with suppress_pixy_output():
                             program_result = pixy.change_prog("video")
                             if program_result < 0:
                                 logging.error(f"Failed to switch to video mode: {program_result}")
+                                logging.error("This may indicate that the Pixy2 firmware doesn't support video mode")
+                                logging.error("Try updating the Pixy2 firmware to the latest version")
                                 raise Exception(f"Failed to switch to video mode: {program_result}")
+                            else:
+                                logging.info(f"Successfully switched to video mode with result: {program_result}")
                         
                         # Stop any running program to ensure clean state
                         logging.info("Stopping current Pixy program")
                         with suppress_pixy_output():
-                            pixy.stop()
+                            stop_result = pixy.stop()
+                            logging.info(f"Stop result: {stop_result}")
                         
-                        # Get frame dimensions
+                        # Get frame dimensions and log them
                         with suppress_pixy_output():
                             FRAME_WIDTH = pixy.get_raw_frame_width()
                             FRAME_HEIGHT = pixy.get_raw_frame_height()
                             logging.info(f"Frame dimensions: {FRAME_WIDTH}x{FRAME_HEIGHT}")
+                            logging.info(f"Expected frame buffer size: {FRAME_WIDTH * FRAME_HEIGHT} bytes")
                             
                         # Create frame buffer
                         frame_buffer = pixy.RawFrame(FRAME_WIDTH * FRAME_HEIGHT)
-                        logging.info("Created frame buffer")
+                        logging.info(f"Created frame buffer with size: {FRAME_WIDTH * FRAME_HEIGHT}")
+                        
+                        # Log memory usage after initialization
+                        log_memory_usage()
                         
                         # Small delay to ensure camera is ready
                         time.sleep(0.1)
+                        logging.info("Video mode sequence completed successfully")
                     except Exception as init_error:
                         logging.error(f"Error initializing Pixy camera: {init_error}")
                         import traceback
                         logging.error(traceback.format_exc())
                         has_pixy = False
-                        self.create_test_pattern()
+                        self.create_test_pattern("C")  # Pattern C for initialization error
                         
                 except ImportError:
                     has_pixy = False
                     logging.warning("Pixy module not available, using test pattern instead")
-                    self.create_test_pattern()
+                    self.create_test_pattern("B")  # Pattern B for import error
                 
                 # Main capture loop
                 while self.running:
@@ -514,134 +745,157 @@ class ServoApp(App):
                         if has_pixy:
                             # Capture a raw frame
                             with suppress_pixy_output():
+                                logging.debug("Attempting to capture raw frame...")
                                 frame_result = pixy.get_raw_frame(frame_buffer)
+                                logging.debug(f"Raw frame capture result: {frame_result}")
                                 
                             if frame_result < 0:
                                 # Log error but not too frequently
                                 current_time = time.time()
-                                if current_time - last_error_time > 1.0:
-                                    logging.error(f"Error getting raw frame: {frame_result}")
+                                if current_time - last_error_time > 5.0:  # Limit error logging to once per 5 seconds
+                                    error_msg = f"Error capturing frame: {frame_result}"
+                                    logging.error(error_msg)
+                                    
+                                    # More detailed error information
+                                    if frame_result == -1:
+                                        logging.error("Error code -1: Communication failure with device")
+                                        logging.error("This could indicate the video mode is not active")
+                                    elif frame_result == -2:
+                                        logging.error("Error code -2: Timeout waiting for frame")
+                                    elif frame_result == -3:
+                                        logging.error("Error code -3: Device busy")
+                                        
                                     last_error_time = current_time
                                     error_count += 1
+                                    
+                                    # After several consecutive errors, try to restore video mode
+                                    if error_count > 5:
+                                        logging.warning("Multiple frame capture errors, attempting to restore video mode")
+                                        try:
+                                            with suppress_pixy_output():
+                                                pixy.change_prog("video")
+                                                pixy.stop()
+                                                time.sleep(0.2)  # Give device time to switch
+                                            error_count = 0  # Reset counter after recovery attempt
+                                        except Exception as e:
+                                            logging.error(f"Failed to restore video mode: {e}")
                                 
-                                # Try to re-initialize if error persists
-                                if error_count > 5 and frame_result == -10:  # Connection error
-                                    logging.warning("Multiple frame errors, attempting to reinitialize Pixy")
+                                # Create a test pattern on error
+                                if frame is None:
+                                    frame = self.create_test_pattern("E")  # Pattern E for frame capture error
+                            else:
+                                # Reset error count on success
+                                error_count = 0
+                                
+                                # Process the raw frame from Buffer to proper image format
+                                try:
+                                    # Import bayer_to_rgb if not already imported
+                                    try:
+                                        from video_servo_interface import bayer_to_rgb
+                                    except ImportError:
+                                        logging.error("Could not import bayer_to_rgb function")
+                                        # Define a simple fallback function
+                                        def bayer_to_rgb(buffer, width, height):
+                                            """Simple fallback conversion"""
+                                            return np.zeros((height, width, 3), dtype=np.uint8)
+                                    
+                                    # Convert raw Bayer data to RGB image
+                                    logging.debug("Converting Bayer to RGB...")
+                                    frame = bayer_to_rgb(frame_buffer, FRAME_WIDTH, FRAME_HEIGHT)
+                                    
+                                    if frame is None or frame.size == 0:
+                                        logging.error("Bayer conversion produced empty frame")
+                                        frame = self.create_test_pattern("B")  # Pattern B for bad conversion
+                                    else:
+                                        # Log successful frame acquisition
+                                        frames_processed += 1
+                                        if frames_processed % 100 == 0:
+                                            logging.info(f"Successfully processed {frames_processed} frames")
+                                        
+                                        # Calculate FPS if you want to track it
+                                        current_time = time.time()
+                                        if current_time - last_update > 1.0:  # Update every second
+                                            fps = frames_processed / (current_time - last_update)
+                                            frames_processed = 0
+                                            last_update = current_time
+                                            logging.debug(f"Frame rate: {fps:.1f} FPS")
+                                except Exception as conv_error:
+                                    logging.error(f"Error processing frame: {conv_error}")
+                                    logging.error(traceback.format_exc())
+                                    frame = self.create_test_pattern("P")  # Pattern P for processing error
+                                
+                                # Log occasional frame details for debugging
+                                if frames_processed % 30 == 0:  # Log every 30 frames
+                                    logging.info(f"Frame details: shape={frame.shape}, dtype={frame.dtype}, frames_processed={frames_processed}")
+                                
+                                # Process servo control (update servo positions)
+                                current_pan = self.components.get('current_pan', 500)
+                                current_tilt = self.components.get('current_tilt', 500)
+                                target_pan = self.components.get('target_pan', 500)
+                                target_tilt = self.components.get('target_tilt', 500)
+                                
+                                # Calculate new servo positions using PID controllers
+                                # Calculate error (difference between target and current position)
+                                pan_error = target_pan - current_pan
+                                tilt_error = target_tilt - current_tilt
+                                
+                                # Pass the error to the update method
+                                new_pan = int(pan_controller.update(pan_error)) if pan_controller else current_pan
+                                new_tilt = int(tilt_controller.update(tilt_error)) if tilt_controller else current_tilt
+                                
+                                # Update positions if they've changed
+                                if new_pan != current_pan or new_tilt != current_tilt:
                                     try:
                                         with suppress_pixy_output():
-                                            pixy.stop()
-                                            time.sleep(0.1)
-                                            pixy.change_prog("video")
-                                            time.sleep(0.1)
-                                    except Exception as reinit_error:
-                                        logging.error(f"Error reinitializing Pixy: {reinit_error}")
-                                    error_count = 0
-                                
-                                time.sleep(0.1)  # Short delay before retry
-                                continue
-                            
-                            # Reset error count on success
-                            error_count = 0
-                            
-                            # Convert raw frame to RGB using bayer_to_rgb
-                            try:
-                                # Import bayer_to_rgb function if available
-                                try:
-                                    from video_servo_interface import bayer_to_rgb
-                                    # Convert directly from RawFrame to RGB
-                                    frame_rgb = bayer_to_rgb(frame_buffer, FRAME_WIDTH, FRAME_HEIGHT)
-                                    # Convert to BGR for OpenCV compatibility
-                                    frame_rgb = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
-                                    logging.debug("Successfully converted frame using bayer_to_rgb")
-                                except ImportError:
-                                    logging.warning("bayer_to_rgb function not available, using fallback method")
-                                    # Fallback to manual conversion
-                                    frame_np = np.zeros(FRAME_WIDTH * FRAME_HEIGHT, dtype=np.uint8)
-                                    for i in range(min(FRAME_WIDTH * FRAME_HEIGHT, len(frame_np))):
+                                            pixy.set_servos(new_pan, new_tilt)
+                                        
+                                        # Update stored positions
+                                        self.components['current_pan'] = new_pan
+                                        self.components['current_tilt'] = new_tilt
+                                        
+                                        # Update movement state if available
                                         try:
-                                            frame_np[i] = frame_buffer[i]
-                                        except Exception as e:
-                                            logging.error(f"Error accessing RawFrame at index {i}: {e}")
-                                            break
-                                    # Reshape to 2D
-                                    frame_np = frame_np.reshape((FRAME_HEIGHT, FRAME_WIDTH))
-                                    # Convert to BGR for OpenCV compatibility
-                                    frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
-                            except Exception as e:
-                                logging.error(f"Error converting frame buffer: {e}")
-                                logging.error(f"Frame buffer type: {type(frame_buffer)}")
-                                logging.error(f"Frame buffer attributes: {dir(frame_buffer)}")
-                                time.sleep(0.1)  # Short delay before retry
-                                continue
-                            
-                            # Log occasional frame details for debugging
-                            frames_processed += 1
-                            if frames_processed % 30 == 0:  # Log every 30 frames
-                                logging.info(f"Frame details: shape={frame_rgb.shape}, dtype={frame_rgb.dtype}, frames_processed={frames_processed}")
-                            
-                            # Process servo control (update servo positions)
-                            current_pan = self.components.get('current_pan', 500)
-                            current_tilt = self.components.get('current_tilt', 500)
-                            target_pan = self.components.get('target_pan', 500)
-                            target_tilt = self.components.get('target_tilt', 500)
-                            
-                            # Calculate new servo positions using PID controllers
-                            new_pan = int(pan_controller.update()) if pan_controller else current_pan
-                            new_tilt = int(tilt_controller.update()) if tilt_controller else current_tilt
-                            
-                            # Update positions if they've changed
-                            if new_pan != current_pan or new_tilt != current_tilt:
-                                try:
-                                    with suppress_pixy_output():
-                                        pixy.set_servos(new_pan, new_tilt)
-                                    
-                                    # Update stored positions
-                                    self.components['current_pan'] = new_pan
-                                    self.components['current_tilt'] = new_tilt
-                                    
-                                    # Update movement state if available
-                                    try:
-                                        from video_servo_interface import movement_state
-                                        movement_state['pan']['last_position'] = new_pan
-                                        movement_state['pan']['last_update'] = time.time()
-                                        movement_state['tilt']['last_position'] = new_tilt
-                                        movement_state['tilt']['last_update'] = time.time()
-                                    except (ImportError, KeyError):
-                                        pass
-                                except Exception as e:
-                                    logging.error(f"Error setting servo positions: {e}")
-                            
-                            # Prepare status lines for display
-                            status_lines = [
-                                f"Pan: {new_pan}/1000 (target: {target_pan})",
-                                f"Tilt: {new_tilt}/1000 (target: {target_tilt})",
-                                f"FPS: {1.0 / max(0.001, time.time() - last_update):.1f}",
-                                f"Recording: {'Yes' if self.recording else 'No'}"
-                            ]
-                            
-                            # Update the UI with the frame and status - use call_from_thread for thread safety
-                            try:
-                                self.call_from_thread(
-                                    self.query_one(PreviewWidget).update_frame,
-                                    frame_rgb
-                                )
+                                            from video_servo_interface import movement_state
+                                            movement_state['pan']['last_position'] = new_pan
+                                            movement_state['pan']['last_update'] = time.time()
+                                            movement_state['tilt']['last_position'] = new_tilt
+                                            movement_state['tilt']['last_update'] = time.time()
+                                        except (ImportError, KeyError):
+                                            pass
+                                    except Exception as e:
+                                        logging.error(f"Error setting servo positions: {e}")
                                 
-                                self.call_from_thread(
-                                    self.query_one(StatusWidget).update_status,
-                                    status_lines
-                                )
-                            except Exception as ui_error:
-                                logging.error(f"Error updating UI: {ui_error}")
-                            
-                            # Handle recording if active
-                            if self.recording and hasattr(self, 'out') and self.out:
+                                # Prepare status lines for display
+                                status_lines = [
+                                    f"Pan: {new_pan}/1000 (target: {target_pan})",
+                                    f"Tilt: {new_tilt}/1000 (target: {target_tilt})",
+                                    f"FPS: {1.0 / max(0.001, time.time() - last_update):.1f}",
+                                    f"Recording: {'Yes' if self.recording else 'No'}"
+                                ]
+                                
+                                # Update the UI with the frame and status - use call_from_thread for thread safety
                                 try:
-                                    self.out.write(frame_rgb)
-                                except Exception as rec_error:
-                                    logging.error(f"Error writing to video: {rec_error}")
-                            
-                            # Update timing variables
-                            last_update = time.time()
+                                    self.call_from_thread(
+                                        self.query_one(PreviewWidget).update_frame,
+                                        frame
+                                    )
+                                    
+                                    self.call_from_thread(
+                                        self.query_one(StatusWidget).update_status,
+                                        status_lines
+                                    )
+                                except Exception as ui_error:
+                                    logging.error(f"Error updating UI: {ui_error}")
+                                
+                                # Handle recording if active
+                                if self.recording and hasattr(self, 'out') and self.out:
+                                    try:
+                                        self.out.write(frame)
+                                    except Exception as rec_error:
+                                        logging.error(f"Error writing to video: {rec_error}")
+                                
+                                # Update timing variables
+                                last_update = time.time()
                         else:
                             # No Pixy module, just update with test pattern periodically
                             time.sleep(0.1)
@@ -653,7 +907,7 @@ class ServoApp(App):
                         time.sleep(0.1)  # Short delay before retry
             else:
                 # No frame buffer, use test pattern instead
-                self.create_test_pattern()
+                self.create_test_pattern("D")  # Pattern D for no frame buffer
                 
         except Exception as e:
             # Update status with error
@@ -874,6 +1128,101 @@ class ServoApp(App):
         self.running = False
         self.exit()
 
+    def check_camera_health(self):
+        """Check if camera is responding and attempt recovery if not"""
+        # If we haven't received frames for a while, try recovery
+        current_time = time.time()
+        if self.frame_count > 0 and (current_time - self.last_frame_time) > 2.0:
+            logging.warning("Camera appears unresponsive, attempting recovery")
+            
+            # Release and re-acquire camera
+            if self.camera_lock.locked() and self.camera_lock._is_owned():
+                self.camera_lock.release()
+            
+            # Try to re-initialize
+            time.sleep(0.5)  # Short delay
+            self.camera_initialized = False
+            return self.acquire_camera()
+        
+        return True
+
+    def process_frame_with_logging(self):
+        """Process frame with enhanced logging"""
+        try:
+            with self.camera_lock:
+                frame = self.capture_frame()
+                
+            if frame is not None:
+                self.frame_count += 1
+                current_time = time.time()
+                
+                # Calculate frame rate
+                if self.last_frame_time > 0:
+                    time_diff = current_time - self.last_frame_time
+                    if time_diff > 0:
+                        instant_fps = 1.0 / time_diff
+                        # Smooth FPS calculation with moving average
+                        self.frame_rate = 0.9 * self.frame_rate + 0.1 * instant_fps
+                
+                self.last_frame_time = current_time
+                
+                if self.frame_count % 100 == 0:
+                    logging.info(f"Processed {self.frame_count} frames, current FPS: {self.frame_rate:.1f}")
+                    
+                return frame
+            else:
+                logging.warning("Failed to capture frame")
+                return None
+            
+        except Exception as e:
+            logging.error(f"Exception during frame processing: {str(e)}")
+            logging.error(traceback.format_exc())
+            return None
+
+    def update_ui_safely(self):
+        """Update UI with camera feed or fallback to safe mode"""
+        # Check if camera is healthy
+        if not self.check_camera_health():
+            # Switch to fallback mode if camera is unhealthy
+            self.switch_to_fallback_mode()
+            return
+        
+        # Try to get a frame
+        frame = self.process_frame_with_logging()
+        
+        # Update UI based on frame availability
+        if frame is not None:
+            # Update UI with frame
+            self.update_ui_with_frame(frame)
+            # Reset error counter if successful
+            self.consecutive_errors = 0
+        else:
+            # Count consecutive errors
+            self.consecutive_errors += 1
+            
+            # If too many errors, switch to fallback mode
+            if self.consecutive_errors > 5:
+                self.switch_to_fallback_mode()
+
+    def shutdown_camera(self):
+        """Cleanly shut down camera resources"""
+        try:
+            with self.camera_lock:
+                # Stop capture
+                with suppress_pixy_output():
+                    pixy.stop()
+                    
+                # Release frame buffer
+                if hasattr(self, 'frame_buffer') and self.frame_buffer is not None:
+                    self.frame_buffer = None
+                    gc.collect()  # Force garbage collection
+                    
+                self.camera_initialized = False
+                logging.info("Camera shut down successfully")
+        except Exception as e:
+            logging.error(f"Error during camera shutdown: {str(e)}")
+            logging.error(traceback.format_exc())
+
 class TextualTerminalHandler:
     """Textual-based terminal handler for the video servo interface."""
     
@@ -902,9 +1251,10 @@ class TextualTerminalHandler:
         self.app = None
         self.status_line = ""
         self.interface_shown = False
-        self._suppress_output = False
-        self.last_preview_frame = None
-        self.preview_mode = "terminal"
+        self.preview_mode = "terminal"  # Starts in terminal mode
+        self.use_rich_ui = False  # Add this attribute and set to False
+        self.performance_mode = False
+        self.suppress_outputs = False
         self.log_file_name = ""
         
         # Performance tracking
@@ -970,7 +1320,7 @@ class TextualTerminalHandler:
     
     def suppress_output(self, suppress=True):
         """Control whether output is displayed."""
-        self._suppress_output = suppress
+        self.suppress_outputs = suppress
     
     def clear_screen(self):
         """Clear the terminal screen."""
@@ -990,7 +1340,7 @@ class TextualTerminalHandler:
         # Debug components before showing interface
         self.debug_components()
         
-        if not self.interface_shown and not self._suppress_output:
+        if not self.interface_shown and not self.suppress_outputs:
             try:
                 if self.AppClass:
                     # Create app instance with components
@@ -1017,32 +1367,40 @@ class TextualTerminalHandler:
                 logging.error(traceback.format_exc())
     
     def _query_widget_with_retry(self, widget_selector, max_retries=3, retry_delay=0.2):
-        """Query a widget with retries if not found."""
-        if not self.app or not hasattr(self.app, "query_one"):
-            return None
+        """
+        Query a widget with retry logic to handle widget access timing issues.
+        """
+        # Add a small initial delay to give the UI time to render
+        time.sleep(0.1)
         
-        for i in range(max_retries):
+        for attempt in range(max_retries):
             try:
-                # Try to query by class name if a class is provided, otherwise by ID
-                if isinstance(widget_selector, str):
-                    widget = self.app.query_one(f"#{widget_selector}")
+                if self.app and self.app.is_running:
+                    # Handle both string selectors and widget class references
+                    if isinstance(widget_selector, str):
+                        # String ID - add # prefix if not already present
+                        if not (widget_selector.startswith('#') or widget_selector.startswith('.')):
+                            widget_selector = f"#{widget_selector}"
+                        widget = self.app.query_one(widget_selector)
+                    else:
+                        # Class reference
+                        widget = self.app.query_one(widget_selector)
+                    return widget
                 else:
-                    widget = self.app.query_one(widget_selector)
-                return widget
-            except Exception:
-                import time
-                import logging
-                if i < max_retries - 1:  # Don't wait on the last attempt
-                    logging.debug(f"Widget {widget_selector} not found, retrying... ({i+1}/{max_retries})")
+                    logging.debug(f"App not running, cannot query widget {widget_selector}")
+                    return None
+            except Exception as e:
+                if attempt < max_retries - 1:
+                    logging.debug(f"Widget {widget_selector} not found, retrying... ({attempt+1}/{max_retries})")
                     time.sleep(retry_delay)
                 else:
                     logging.warning(f"Widget {widget_selector} not found after {max_retries} attempts")
-        
+                    return None
         return None
     
     def update_status(self, status):
         """Update the status line."""
-        if not self._suppress_output:
+        if not self.suppress_outputs:
             self.status_line = status
             
             # Use retry mechanism for widget query
@@ -1055,7 +1413,7 @@ class TextualTerminalHandler:
     
     def show_message(self, message):
         """Show a temporary message without disturbing status."""
-        if not self._suppress_output:
+        if not self.suppress_outputs:
             # Temporarily show message in status area
             status_widget = self._query_widget_with_retry("status")
             if status_widget:
@@ -1111,7 +1469,7 @@ class TextualTerminalHandler:
 
     def render_preview(self, frame, status_lines):
         """Render the preview frame and status info to the terminal."""
-        if not self.interface_shown or self._suppress_output:
+        if not self.interface_shown or self.suppress_outputs:
             return
         
         import logging
@@ -1228,4 +1586,88 @@ class TextualTerminalHandler:
         else:
             logging.warning("No app_components available!")
         
-        logging.info("=======================================") 
+        logging.info("=======================================")
+
+    def initialize_camera(self):
+        """Robust camera initialization with proper error handling and retries"""
+        max_attempts = 3
+        for attempt in range(max_attempts):
+            try:
+                # Clear any existing state
+                gc.collect()
+                
+                # Initialize with proper error capture
+                logging.info(f"Initializing camera (attempt {attempt+1}/{max_attempts})...")
+                init_result = init_pixy_with_suppression()
+                
+                if init_result < 0:
+                    logging.error(f"Camera initialization failed with code: {init_result}")
+                    time.sleep(1)  # Wait before retry
+                    continue
+                    
+                # Mode switching with verification
+                with suppress_pixy_output():
+                    prog_result = pixy.change_prog("video")
+                    
+                if prog_result < 0:
+                    logging.error(f"Failed to switch to video mode: {prog_result}")
+                    time.sleep(1)  # Wait before retry
+                    continue
+                    
+                # Verify frame dimensions are valid
+                with suppress_pixy_output():
+                    self.frame_width = pixy.get_raw_frame_width()
+                    self.frame_height = pixy.get_raw_frame_height()
+                    
+                if self.frame_width <= 0 or self.frame_height <= 0:
+                    logging.error(f"Invalid frame dimensions: {self.frame_width}x{self.frame_height}")
+                    time.sleep(1)  # Wait before retry
+                    continue
+                    
+                # Successfully initialized
+                logging.info(f"Camera initialized successfully: {self.frame_width}x{self.frame_height}")
+                return True
+                
+            except Exception as e:
+                logging.error(f"Exception during camera initialization: {str(e)}")
+                logging.error(traceback.format_exc())
+                time.sleep(1)  # Wait before retry
+                
+        # If we get here, all attempts failed
+        logging.error("Failed to initialize camera after multiple attempts")
+        return False
+
+    def capture_frame(self):
+        """Capture frame with proper error handling and recovery"""
+        if not hasattr(self, 'frame_buffer') or self.frame_buffer is None:
+            try:
+                # Re-allocate frame buffer if missing
+                self.frame_buffer = pixy.RawFrame(self.frame_width * self.frame_height)
+            except Exception as e:
+                logging.error(f"Error allocating frame buffer: {str(e)}")
+                return None
+        
+        # Add timeout protection
+        start_time = time.time()
+        timeout = 0.5  # 500ms timeout
+        
+        try:
+            # Capture frame with suppression and timeout
+            ret = -1
+            with suppress_pixy_output():
+                while time.time() - start_time < timeout:
+                    ret = pixy.get_raw_frame(self.frame_buffer)
+                    if ret >= 0:
+                        break
+                    time.sleep(0.01)  # Small delay before retry
+            
+            if ret < 0:
+                logging.warning(f"Frame capture failed with code: {ret}")
+                return None
+            
+            # Convert frame and return
+            return bayer_to_rgb(self.frame_buffer, self.frame_width, self.frame_height)
+            
+        except Exception as e:
+            logging.error(f"Exception during frame capture: {str(e)}")
+            return None 
