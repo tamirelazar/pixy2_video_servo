@@ -2604,6 +2604,8 @@ def main():
         
         # Create terminal handler with extra error handling for textual UI and pass components
         terminal = None
+        textual_ui_shown = False  # Flag to track if textual UI has been shown
+        
         if use_textual:
             try:
                 terminal = create_terminal_handler(use_rich=False, use_textual=True, initialized_components=components)
@@ -2613,6 +2615,37 @@ def main():
                     use_textual = False
                     use_rich = True
                     terminal = create_terminal_handler(use_rich=True, use_textual=False, initialized_components=components)
+                else:
+                    # Show the interface for the Textual UI
+                    terminal.show_interface(log_file)
+                    textual_ui_shown = True  # Mark that we've already shown the UI
+                    
+                    # If we're using the textual UI, exit after it's done
+                    # This prevents the app from continuing in normal mode
+                    if args.ui == "textual":
+                        logging.info("Textual UI session completed. Exiting as requested by --ui textual flag.")
+                        # Clean up resources before exiting
+                        try:
+                            # Center the servos before exiting
+                            pixy.set_servos(int(PIXY_RCS_CENTER_POSITION), int(PIXY_RCS_CENTER_POSITION))
+                            # Resume Pixy2 program
+                            pixy.resume()
+                            
+                            # Clean up audio recording if available
+                            if audio_recorder:
+                                try:
+                                    if audio_recorder.is_recording:
+                                        audio_recorder.stop_recording()
+                                    audio_recorder.cleanup()
+                                except Exception as e:
+                                    logging.error(f"Error during audio cleanup: {str(e)}")
+                                    
+                        except Exception as e:
+                            logging.error(f"Error during Pixy2 cleanup: {str(e)}")
+                            
+                        # Finalize logging
+                        finalize_logging(log_file)
+                        return 0  # Exit with success
             except Exception as e:
                 logging.error(f"Error creating Textual terminal handler: {e}")
                 logging.error(traceback.format_exc())
@@ -2644,8 +2677,9 @@ def main():
         # Initialize logger
         logger = logging.getLogger(__name__)
         
-        # Show the initial interface
-        terminal.show_interface(log_file)
+        # Show the initial interface if not already shown
+        if not textual_ui_shown:
+            terminal.show_interface(log_file)
         
         # Check performance mode
         terminal.set_performance_mode(CONFIG.get('terminal', {}).get('performance_mode', False))

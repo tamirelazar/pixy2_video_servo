@@ -397,50 +397,243 @@ class ControlsWidget(Static):
 class ServoApp(App):
     """Textual app for the video servo interface."""
     
+    # CSS for the app including theme variables
     CSS = """
+    /* Gruvbox Dark Theme Colors */
+    $bg: #282828;
+    $bg0: #1d2021;
+    $bg1: #3c3836;
+    $bg2: #504945;
+    $bg3: #665c54;
+    $bg4: #7c6f64;
+
+    /* Gruvbox Dark Foreground Colors */
+    $fg: #ebdbb2;
+    $fg0: #fbf1c7;
+    $fg1: #ebdbb2;
+    $fg2: #d5c4a1;
+    $fg3: #bdae93;
+    $fg4: #a89984;
+
+    /* Gruvbox Accent Colors */
+    $red: #cc241d;
+    $green: #98971a;
+    $yellow: #d79921;
+    $blue: #458588;
+    $purple: #b16286;
+    $aqua: #689d6a;
+    $orange: #d65d0e;
+
+    /* Gruvbox Bright Accent Variants */
+    $bright-red: #fb4934;
+    $bright-green: #b8bb26;
+    $bright-yellow: #fabd2f;
+    $bright-blue: #83a598;
+    $bright-purple: #d3869b;
+    $bright-aqua: #8ec07c;
+    $bright-orange: #fe8019;
+
+    /* Textual Standard Variables Remapped to Gruvbox */
+    $primary: $aqua;
+    $secondary: $orange;
+    $success: $green;
+    $warning: $yellow;
+    $error: $red;
+    $accent: $purple;
+
+    $panel: $bg1;
+    $surface: $bg;
+    $background: $bg0;
+    $text: $fg;
+    $text-muted: $fg4;
+    $text-disabled: $fg3;
+    $highlight: $bright-yellow;
+    $border: $bg3;
+
+    /* Special Purpose Colors */
+    $recording-indicator: $bright-red;
+    $gauge-track: $bg3;
+    $gauge-indicator: $bright-yellow;
+    $control-button: $bg2;
+    $control-button-hover: $bg3;
+    $control-button-active: $bright-orange;
+
+    /* Base app styling */
+    ServoApp {
+        background: $bg0;
+        color: $fg;
+    }
+
     Screen {
+        background: $bg0;
+        color: $fg;
+    }
+
+    /* Header styling */
+    #header-container {
+        dock: top;
+        height: 3;
+        background: $bg1;
+        color: $fg0;
+        text-align: center;
+        text-style: bold;
+        border-bottom: wide $aqua;
+        column-span: 2;
+    }
+
+    /* Main layout containers using grid */
+    #main-container {
         layout: grid;
         grid-size: 2;
-        grid-rows: 3fr 5fr 1fr;
+        grid-rows: 1fr;
         grid-columns: 2fr 1fr;
         grid-gutter: 1;
+        height: 100%;
     }
-    
-    #header {
-        column-span: 2;
+
+    /* Preview panel */
+    #preview-container {
+        height: 100%;
+        min-height: 12;
+        background: $bg;
+        border: thick $bg3;
+        padding: 0;
+    }
+
+    .preview-frame {
+        width: 100%;
+        height: 100%;
+        border: wide $bg2;
+        background: $bg0;
+    }
+
+    .graticule-overlay {
+        color: $yellow 30%;
+        layer: overlay;
+    }
+
+    /* Status panel containers */
+    #status-container {
+        layout: vertical;
+        background: $bg1;
+        border: thick $bg3;
+        padding: 1;
+        height: 100%;
+        min-height: 12;
+    }
+
+    .status-section {
+        height: auto;
+        border: wide $bg2;
+        margin-bottom: 1;
+        padding: 1;
+    }
+
+    .status-title {
+        text-align: center;
+        color: $bright-aqua;
+        text-style: bold;
+    }
+
+    /* Servo position indicators */
+    .servo-gauge {
         height: 3;
-        content-align: center middle;
-        background: $primary;
-        color: $text;
+        margin: 1 0;
     }
-    
-    #controls {
-        row-span: 1;
-        column-span: 2;
+
+    .gauge-track {
+        color: $gauge-track;
+    }
+
+    .gauge-indicator {
+        color: $gauge-indicator;
+    }
+
+    .gauge-label {
+        color: $fg3;
+        text-style: italic;
+    }
+
+    .gauge-value {
+        text-align: right;
+        color: $fg1;
+        text-style: bold;
+    }
+
+    /* Control panel */
+    #controls-container {
+        dock: bottom;
         height: 7;
         min-height: 7;
+        background: $bg1;
+        border: thick $bg3;
+        padding: 1;
+        column-span: 2;
+    }
+
+    .control-button {
+        margin: 0 1;
+        min-width: 16;
+        background: $control-button;
+        color: $fg2;
+        border: tall $bg3;
+    }
+
+    .control-button:hover {
+        background: $control-button-hover;
+        color: $fg0;
+    }
+
+    .control-button.-active {
+        background: $control-button-active;
+        color: $bg0;
+        text-style: bold;
+    }
+
+    .control-key {
+        color: $bright-yellow;
+        text-style: bold;
+    }
+
+    /* Recording indicator */
+    .recording-indicator {
+        background: $red;
+        color: $fg0;
+        text-style: bold blink;
+        text-align: center;
         padding: 0 1;
-        background: $panel;
-        color: $text;
-        border: solid $primary;
+        border: wide $recording-indicator;
     }
-    
-    #preview {
-        height: 100%;
-        min-height: 12;
-        background: $panel;
-        color: $text;
-        border: solid $primary;
-        overflow-y: auto;
+
+    /* FPS display */
+    .fps-display {
+        text-align: right;
+        padding: 0 1;
+        color: $bright-aqua;
     }
-    
-    #status {
+
+    /* Status widget styling */
+    StatusWidget {
+        background: $bg;
+        border: wide $bg3;
+        color: $fg;
+        padding: 1;
         height: 100%;
-        min-height: 12;
-        background: $panel;
-        color: $text;
-        border: solid $primary;
-        overflow-y: auto;
+    }
+
+    /* Preview widget styling */
+    PreviewWidget {
+        background: $bg0;
+        border: wide $bg3;
+        height: 100%;
+    }
+
+    /* Controls widget styling */
+    ControlsWidget {
+        background: $bg1;
+        color: $fg;
+        height: auto;
+        padding: 1;
     }
     """
     
@@ -466,11 +659,19 @@ class ServoApp(App):
         self.out = None
         
     def compose(self):
-        """Create app layout"""
-        yield Header("Pixy2 Video Servo Control")
-        yield ControlsWidget(id="controls")
-        yield PreviewWidget(id="preview")
-        yield StatusWidget(id="status")
+        """Create app layout with proper containers for each UI section"""
+        # Create containers for each UI section
+        with Container(id="header-container"):
+            yield Header("Pixy2 Video Servo Control")
+        
+        with Container(id="controls-container"):
+            yield ControlsWidget(id="controls")
+        
+        with Container(id="preview-container"):
+            yield PreviewWidget(id="preview")
+        
+        with Container(id="status-container"):
+            yield StatusWidget(id="status")
     
     def on_mount(self):
         """Called when the app is mounted"""
