@@ -31,12 +31,40 @@ class PreviewWidget(Static):
         super().__init__(*args, **kwargs)
         self.frame = None
         self.preview_mode = "terminal"
+        self.frames_processed = 0
         
     def update_frame(self, frame):
         """Update the frame to display."""
-        if frame is not None:
+        import logging
+        
+        if frame is None:
+            logging.debug("Received None frame in update_frame")
+            return
+            
+        try:
+            # Copy the frame to avoid reference issues
             self.frame = frame.copy()
+            
+            # Log frame details occasionally
+            self.frames_processed += 1
+            if self.frames_processed % 30 == 0:  # Every 30 frames
+                logging.info(f"PreviewWidget received frame: shape={frame.shape}, dtype={frame.dtype}, min={frame.min()}, max={frame.max()}")
+            
+            # Ensure frame is in BGR format for OpenCV compatibility
+            if len(frame.shape) == 2:  # Single channel (grayscale)
+                logging.debug("Converting single channel frame to BGR")
+                self.frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+            elif frame.shape[2] == 3:
+                # Already a 3-channel image, but make sure it's BGR not RGB
+                # This is a no-op if already BGR, but converts if RGB
+                self.frame = frame.copy()  # Keep as is, conversion happens in render
+            
+            # Force refresh to update the display
             self.refresh()
+        except Exception as e:
+            logging.error(f"Error in update_frame: {e}")
+            import traceback
+            logging.error(traceback.format_exc())
     
     def set_preview_mode(self, mode):
         """Set the preview mode."""
@@ -61,8 +89,15 @@ class PreviewWidget(Static):
         if self.preview_mode == "terminal":
             try:
                 logging.info("Converting frame to RGB for terminal display")
-                # Convert frame to RGB
-                rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
+                # Make sure we're working with a color frame
+                if len(self.frame.shape) == 2:  # Grayscale
+                    rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_GRAY2RGB)
+                elif self.frame.shape[2] == 3:  # Color
+                    # Convert BGR to RGB for display
+                    rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
+                else:
+                    logging.warning(f"Unexpected frame shape: {self.frame.shape}")
+                    rgb_frame = self.frame.copy()
                 
                 # Get terminal size for appropriate sizing
                 try:
@@ -365,11 +400,36 @@ class ServoApp(App):
                 # Initialize loop variables
                 last_update = time.time()
                 frames_processed = 0
+                last_error_time = 0
+                error_count = 0
                 
                 # Import pixy with suppression if available
                 try:
                     from video_servo_interface import pixy, suppress_pixy_output
                     has_pixy = True
+                    
+                    # CRITICAL: Properly initialize Pixy camera for video capture
+                    logging.info("Initializing Pixy camera for video capture")
+                    try:
+                        with suppress_pixy_output():
+                            # Set debug level
+                            pixy.set_debug(0)
+                            
+                            # Change to video program
+                            logging.info("Switching Pixy to video mode")
+                            program_result = pixy.change_prog("video")
+                            if program_result < 0:
+                                logging.error(f"Failed to switch to video mode: {program_result}")
+                            
+                            # Stop any running program to ensure clean state
+                            logging.info("Stopping current Pixy program")
+                            pixy.stop()
+                            
+                            # Small delay to ensure camera is ready
+                            time.sleep(0.1)
+                    except Exception as init_error:
+                        logging.error(f"Error initializing Pixy camera: {init_error}")
+                        
                 except ImportError:
                     has_pixy = False
                     logging.warning("Pixy module not available, using test pattern instead")
@@ -384,9 +444,31 @@ class ServoApp(App):
                                 frame_result = pixy.get_raw_frame(frame_buffer)
                                 
                             if frame_result < 0:
-                                logging.error(f"Error getting raw frame: {frame_result}")
+                                # Log error but not too frequently
+                                current_time = time.time()
+                                if current_time - last_error_time > 1.0:
+                                    logging.error(f"Error getting raw frame: {frame_result}")
+                                    last_error_time = current_time
+                                    error_count += 1
+                                
+                                # Try to re-initialize if error persists
+                                if error_count > 5 and frame_result == -10:  # Connection error
+                                    logging.warning("Multiple frame errors, attempting to reinitialize Pixy")
+                                    try:
+                                        with suppress_pixy_output():
+                                            pixy.stop()
+                                            time.sleep(0.1)
+                                            pixy.change_prog("video")
+                                            time.sleep(0.1)
+                                    except Exception as reinit_error:
+                                        logging.error(f"Error reinitializing Pixy: {reinit_error}")
+                                    error_count = 0
+                                
                                 time.sleep(0.1)  # Short delay before retry
                                 continue
+                            
+                            # Reset error count on success
+                            error_count = 0
                             
                             # Convert raw frame to NumPy array and reshape to 2D
                             try:
@@ -426,7 +508,27 @@ class ServoApp(App):
                                 continue
                             
                             # Convert to RGB format (repeat the grayscale channel for RGB)
-                            frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
+                            # First check if frame is grayscale
+                            if len(frame_np.shape) == 2 or (len(frame_np.shape) == 3 and frame_np.shape[2] == 1):
+                                # Convert grayscale to BGR for OpenCV compatibility
+                                frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_GRAY2BGR)
+                                logging.debug("Converted grayscale frame to BGR")
+                            elif len(frame_np.shape) == 3 and frame_np.shape[2] == 3:
+                                # If already RGB, convert to BGR for OpenCV compatibility
+                                frame_rgb = cv2.cvtColor(frame_np, cv2.COLOR_RGB2BGR)
+                                logging.debug("Converted RGB frame to BGR")
+                            else:
+                                logging.warning(f"Unexpected frame shape: {frame_np.shape}, attempting conversion")
+                                # Try to handle unexpected formats
+                                if len(frame_np.shape) == 3 and frame_np.shape[2] > 3:
+                                    # Take first 3 channels if more than 3
+                                    frame_np = frame_np[:, :, :3]
+                                frame_rgb = frame_np.copy()
+                            
+                            # Log occasional frame details for debugging
+                            frames_processed += 1
+                            if frames_processed % 30 == 0:  # Log every 30 frames
+                                logging.info(f"Frame details: shape={frame_rgb.shape}, dtype={frame_rgb.dtype}, frames_processed={frames_processed}")
                             
                             # Process servo control (update servo positions)
                             current_pan = self.components.get('current_pan', 500)
@@ -468,20 +570,26 @@ class ServoApp(App):
                                 f"Recording: {'Yes' if self.recording else 'No'}"
                             ]
                             
-                            # Update the UI with the frame and status
-                            self.call_from_thread(
-                                self.query_one(PreviewWidget).update_frame,
-                                frame_rgb
-                            )
-                            
-                            self.call_from_thread(
-                                self.query_one(StatusWidget).update_status,
-                                status_lines
-                            )
+                            # Update the UI with the frame and status - use call_from_thread for thread safety
+                            try:
+                                self.call_from_thread(
+                                    self.query_one(PreviewWidget).update_frame,
+                                    frame_rgb
+                                )
+                                
+                                self.call_from_thread(
+                                    self.query_one(StatusWidget).update_status,
+                                    status_lines
+                                )
+                            except Exception as ui_error:
+                                logging.error(f"Error updating UI: {ui_error}")
                             
                             # Handle recording if active
                             if self.recording and hasattr(self, 'out') and self.out:
-                                self.out.write(frame_rgb)
+                                try:
+                                    self.out.write(frame_rgb)
+                                except Exception as rec_error:
+                                    logging.error(f"Error writing to video: {rec_error}")
                             
                             # Update timing variables
                             last_update = time.time()
