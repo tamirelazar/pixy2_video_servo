@@ -1870,24 +1870,29 @@ def setup_logging(log_level=logging.WARNING, ui_mode=None):
     queue_handler = QueueHandler(log_queue)
     root_logger.addHandler(queue_handler)
     
-    # Create queue listener with our actual handlers
-    queue_listener = QueueListener(
-        log_queue,
-        *handlers,
-        respect_handler_level=True
-    )
-    queue_listener.start()
-    
-    # Store listener reference and log initialization
+    # Initialize global reference
     global _queue_listener
-    _queue_listener = queue_listener
+    _queue_listener = None
+    
+    # Create queue listener with our actual handlers, but only if not in textual UI mode
+    # Textual has its own logging system that conflicts with QueueListener
+    if ui_mode != "textual":
+        queue_listener = QueueListener(
+            log_queue,
+            *handlers,
+            respect_handler_level=True
+        )
+        queue_listener.start()
+        
+        # Store listener reference
+        _queue_listener = queue_listener
     
     logger = logging.getLogger(__name__)
     logger.info(f"Starting video servo system - Log file: {log_file}")
     logger.info(f"Python version: {sys.version}")
     logger.info(f"Platform: {platform.platform()}")
     logger.info(f"Logging level set to: {logging.getLevelName(log_level)}")
-    logger.info(f"Thread-safe logging initialized")
+    logger.info(f"Thread-safe logging initialized (UI mode: {ui_mode})")
     
     # Use factory function to create terminal handler with CONFIG setting
     use_rich_ui = CONFIG.get('terminal', {}).get('use_rich_ui', False)
@@ -1908,7 +1913,8 @@ def finalize_logging(log_file):
     # Ensure all records are processed
     if '_queue_listener' in globals():
         global _queue_listener
-        _queue_listener.stop()
+        if _queue_listener is not None:  # Add null check before stopping
+            _queue_listener.stop()
     
     # Flush all handlers first
     for handler in logging.getLogger().handlers:
@@ -2601,14 +2607,15 @@ def main():
     exit_event = threading.Event()
     
     # Setup logging first thing
-    parser = argparse.ArgumentParser(description='Video Servo Control System')
+    parser = argparse.ArgumentParser(description='Run the video servo interface.')
     parser.add_argument('--log-level', default='INFO',
-                        choices=['debug', 'info', 'warning', 'error', 'critical'],  # Lowercase choices
                         help='Set the logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)')
-    parser.add_argument("--ui", choices=["standard", "rich", "textual"], 
-                        help="Select UI mode (standard, rich, or textual)")
-    parser.add_argument("--test-servos", action="store_true",
-                        help="Run servo movement test after initialization")
+    parser.add_argument("--ui", choices=["standard", "rich", "textual"],
+                        help="Select the UI mode", default="standard")
+    parser.add_argument("--test-servos-from-face-tracker", action="store_true",
+                        help="Run a test of servo movement using the face tracker module")
+    parser.add_argument("--test-cv-servo-control", action="store_true",
+                        help="Run a test of CV-based servo control targeting the brightest area")
     # Add other arguments you might have here...
     ARGS = parser.parse_args()
 
@@ -2901,13 +2908,17 @@ def main():
         terminal.init_face_tracker(CONFIG)
         
         # Run servo test if requested
-        if ARGS.test_servos and terminal.face_tracker:
+        if ARGS.test_servos_from_face_tracker and terminal.face_tracker:
             logging.info("Running servo movement test...")
             terminal.face_tracker.test_servo_movement()
             logging.info("Servo movement test completed")
         
         # Create a stop event for the face tracking thread
         face_tracking_stop_event = threading.Event()
+        
+        # Flag to indicate if we need to run the CV servo test
+        run_cv_servo_test = ARGS.test_cv_servo_control and terminal.face_tracker
+        cv_servo_test_done = False
         
         # Add face tracking thread
         def face_tracking_worker(stop_event):
@@ -3164,6 +3175,25 @@ def main():
                 ret = pixy.get_raw_frame(frame_buffer)
             if ret >= 0:
                 frame = bayer_to_rgb(frame_buffer, FRAME_WIDTH, FRAME_HEIGHT)
+                
+                # Store current frame for other threads to use
+                terminal.current_frame = frame
+                
+                # Run CV-based servo test if requested and not done yet
+                if run_cv_servo_test and not cv_servo_test_done:
+                    logging.info("Running CV-based servo control test (brightest area tracking)...")
+                    # Instead of running the test directly, set a flag for it to be run in a thread
+                    # This allows the main loop to continue updating frames
+                    if not hasattr(terminal, 'cv_servo_test_running'):
+                        terminal.cv_servo_test_running = True
+                        # Start the test in a separate thread
+                        threading.Thread(
+                            target=lambda: run_cv_servo_test_thread(terminal),
+                            daemon=True
+                        ).start()
+                    # Mark as done so we don't try to start it again
+                    cv_servo_test_done = True
+                
                 if recording:
                     # Get current timestamp
                     current_timestamp = timestamp_generator.get_timestamp()
@@ -3181,7 +3211,7 @@ def main():
                             sync_text = f"Sync: Avg={sync_quality['avg_drift']:.1f}ms Max={sync_quality['max_drift']:.1f}ms"
                             cv2.putText(frame, sync_text, (10, FRAME_HEIGHT - 10), 
                                       cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
-                
+
                 # Handle different preview modes
                 if CONFIG['video']['show_preview'] == "normal":
                     # Display in OpenCV window
@@ -3296,44 +3326,45 @@ def main():
                 pan_error = target_pan - current_pan
                 tilt_error = target_tilt - current_tilt
 
-                # Update PID controllers
-                new_pan = pan_controller.update(pan_error)
-                new_tilt = tilt_controller.update(tilt_error)
+                # Update PID controllers and set servo positions
+                if not hasattr(terminal, 'disable_main_servo_control') or not terminal.disable_main_servo_control:
+                    new_pan = pan_controller.update(pan_error)
+                    new_tilt = tilt_controller.update(tilt_error)
 
-                try:
-                    logger.debug(f"Setting servos to pan={int(new_pan)}, tilt={int(new_tilt)}")
-                    with suppress_pixy_output():
-                        pixy.set_servos(int(new_pan), int(new_tilt))
-                    current_pan = new_pan
-                    current_tilt = new_tilt
-                    
-                    # Calculate FPS
-                    elapsed_time = current_time - start_time
-                    fps = frames_processed / elapsed_time if elapsed_time > 0 else 0
-                    
-                    # Update status display with fixed-width formatting
-                    status = f"[{('REC' if recording else 'PAUSE'):4s}] "
-                    status += f"Pan: {int(current_pan):4d} Tilt: {int(current_tilt):4d} Speed: {VELOCITY_SCALE:.1f}x"
-                    if CONFIG['debug']['show_fps']:
-                        try:
-                            status += f" FPS: {fps:5.1f}"
-                        except (NameError, UnboundLocalError):
-                            status += " FPS: N/A  "
-                    if recording:
-                        status += f"  →  {os.path.basename(video_path)}"
-                    terminal.update_status(status)
-                    
-                    # Log detailed status to file only
                     try:
-                        fps_str = f"{fps:.2f}"
-                    except (NameError, UnboundLocalError):
-                        fps_str = "N/A"
-                    logging.debug(f"Status - Pan: {current_pan:.2f}, Tilt: {current_tilt:.2f}, "
-                                f"FPS: {fps_str}, Recording: {recording}")
-                    
-                except Exception as e:
-                    logging.error(f"Error updating servos: {str(e)}")
-                    terminal.show_message("Error updating servos. Check log file for details.")
+                        logger.debug(f"Setting servos to pan={int(new_pan)}, tilt={int(new_tilt)}")
+                        with suppress_pixy_output():
+                            pixy.set_servos(int(new_pan), int(new_tilt))
+                        current_pan = new_pan
+                        current_tilt = new_tilt
+                        
+                        # Calculate FPS
+                        elapsed_time = current_time - start_time
+                        fps = frames_processed / elapsed_time if elapsed_time > 0 else 0
+                        
+                        # Update status display with fixed-width formatting
+                        status = f"[{('REC' if recording else 'PAUSE'):4s}] "
+                        status += f"Pan: {int(current_pan):4d} Tilt: {int(current_tilt):4d} Speed: {VELOCITY_SCALE:.1f}x"
+                        if CONFIG['debug']['show_fps']:
+                            try:
+                                status += f" FPS: {fps:5.1f}"
+                            except (NameError, UnboundLocalError):
+                                status += " FPS: N/A  "
+                        if recording:
+                            status += f"  →  {os.path.basename(video_path)}"
+                        terminal.update_status(status)
+                        
+                        # Log detailed status to file only
+                        try:
+                            fps_str = f"{fps:.2f}"
+                        except (NameError, UnboundLocalError):
+                            fps_str = "N/A"
+                        logging.debug(f"Status - Pan: {current_pan:.2f}, Tilt: {current_tilt:.2f}, "
+                                    f"FPS: {fps_str}, Recording: {recording}")
+                        
+                    except Exception as e:
+                        logging.error(f"Error updating servos: {str(e)}")
+                        terminal.show_message("Error updating servos. Check log file for details.")
 
                 last_update = current_time
 
@@ -3519,6 +3550,22 @@ class Pixy2DebugFilter(logging.Filter):
             
         # Allow all other messages
         return True
+
+def run_cv_servo_test_thread(terminal):
+    """Run CV-based servo control test in a separate thread"""
+    try:
+        logging.info("Starting CV-based servo control test thread...")
+        # Sleep briefly to let a few frames come in
+        time.sleep(0.5)
+        # Set flag to disable main servo control
+        terminal.disable_main_servo_control = True
+        # Run the test
+        terminal.face_tracker.test_cv_servo_control(terminal)
+        logging.info("CV-based servo control test completed")
+    finally:
+        # Always re-enable main servo control when done
+        terminal.disable_main_servo_control = False
+        terminal.cv_servo_test_running = False
 
 if __name__ == "__main__":
     main() 
