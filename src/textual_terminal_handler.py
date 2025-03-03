@@ -20,11 +20,14 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 from rich.align import Align
+from rich.box import DOUBLE  # Import specific box styles directly
 import numpy as np
 from video_servo_interface import ensure_output_dir, combine_audio_video, CONFIG
 from PIL import Image  # Add PIL.Image import for textual-imageview
 import gc
 import queue
+# Import the AnalogGauge widget
+from widgets.analog_gauge import AnalogGauge
 
 # Create a console for rich output
 console = Console()
@@ -48,7 +51,7 @@ def log_memory_usage():
     logging.info(f"Memory usage: {process.memory_info().rss / 1024 / 1024:.2f} MB")
 
 class PreviewWidget(Static):
-    """Widget to display image preview."""
+    """Widget to display image preview with analog computing-inspired styling."""
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -57,6 +60,7 @@ class PreviewWidget(Static):
         self.frames_processed = 0
         self.image_viewer = None  # Will store the ImageViewer when in normal mode
         self.pil_image = None  # Will store the PIL Image for normal mode
+        self.show_graticule = True  # Enable graticule overlay by default
         
     def update_frame(self, frame):
         """Update the frame to be displayed."""
@@ -179,6 +183,12 @@ class PreviewWidget(Static):
         
         self.refresh()
     
+    def toggle_graticule(self):
+        """Toggle the graticule overlay display."""
+        self.show_graticule = not self.show_graticule
+        self.refresh()
+        return self.show_graticule
+    
     def render(self):
         """Render the preview widget."""
         import logging
@@ -198,14 +208,24 @@ class PreviewWidget(Static):
                 except Exception as e:
                     logging.error(f"Error removing ImageViewer: {e}")
             
-            return Panel("No preview available", border_style="red")
+            return Panel(
+                "No preview available", 
+                title="Video Preview", 
+                border_style="red", 
+                box=DOUBLE
+            )
         
         # Handle normal preview mode using textual-imageview
         if self.preview_mode == "normal":
             # The actual rendering is handled by the mounted ImageViewer widget
             # We just return an empty container to allow the ImageViewer to be seen
             if self.image_viewer is None:
-                return Panel("Initializing normal preview...", border_style="yellow")
+                return Panel(
+                    "Initializing normal preview...", 
+                    title="Video Preview", 
+                    border_style="yellow", 
+                    box=DOUBLE
+                )
             else:
                 # Return an empty panel - the ImageViewer is already mounted
                 return ""
@@ -285,6 +305,22 @@ class PreviewWidget(Static):
                     resized_frame = even_frame
                     logging.debug(f"Adjusted frame shape: {resized_frame.shape}")
                 
+                # Create graticule overlay if enabled
+                graticule_text = None
+                if self.show_graticule:
+                    from rich.text import Text
+                    graticule = Text()
+                    # Create horizontal lines
+                    h_lines = max(2, new_height // 4)
+                    for i in range(h_lines):
+                        y_pos = i * (new_height // h_lines)
+                        line = " " * new_width
+                        graticule.append(line + "\n", style="yellow dim")
+                    # Add frame counter in analog style
+                    frame_count = f"FRAME: {self.frames_processed:08d}"
+                    graticule.append("\n" + frame_count, style="green bold")
+                    graticule_text = graticule
+                
                 # Convert to ASCII/ANSI art
                 import climage
                 try:
@@ -301,8 +337,29 @@ class PreviewWidget(Static):
                     from rich.text import Text
                     output_text = Text.from_ansi(output_string)
                     
-                    # Return the panel with the image
-                    return Panel(output_text, title="Preview", border_style="green")
+                    # Create a compound renderble with the image and optional graticule
+                    from rich.console import Group
+                    from rich.align import Align
+                    
+                    elements = [output_text]
+                    if graticule_text:
+                        elements.append(Align(graticule_text, align="center"))
+                    
+                    group = Group(*elements)
+                    
+                    # Calculate current time for display
+                    current_time = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+                    
+                    # Return the panel with the image and analog-style border
+                    return Panel(
+                        group, 
+                        title=f"[bold yellow]Analog Video Monitor[/bold yellow]", 
+                        subtitle=f"[dim]T: {current_time} | F: {self.frames_processed}[/dim]",
+                        border_style="bright_blue", 
+                        box=DOUBLE,
+                        padding=(0, 1)
+                    )
+                    
                 except ValueError as e:
                     logging.error(f"Error in climage conversion: {e}")
                     # Fallback to even simpler mode if conversion fails
@@ -315,7 +372,12 @@ class PreviewWidget(Static):
                             is_8color=False
                         )
                         output_text = Text.from_ansi(output_string)
-                        return Panel(output_text, title="Preview (256 color fallback)", border_style="yellow")
+                        return Panel(
+                            output_text, 
+                            title="[yellow]Preview (256 color fallback)[/yellow]", 
+                            border_style="yellow", 
+                            box=DOUBLE
+                        )
                     except Exception as e2:
                         logging.error(f"Fallback conversion also failed: {e2}")
                         return Panel(f"Error rendering preview: {e}", border_style="red")
@@ -327,28 +389,59 @@ class PreviewWidget(Static):
         
         # Handle unsupported preview modes
         logging.warning(f"Unsupported preview mode: {self.preview_mode}")
-        return Panel(f"Unsupported preview mode: {self.preview_mode}", border_style="yellow")
+        return Panel(
+            f"Unsupported preview mode: {self.preview_mode}", 
+            border_style="yellow", 
+            box=DOUBLE
+        )
 
 class StatusWidget(Static):
-    """Widget to display status information."""
+    """Widget to display status information and servo position gauges."""
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.status_lines = []
+        self.pan_position = 500
+        self.tilt_position = 500
+        
+    def compose(self):
+        """Create the status widget layout with gauges."""
+        with Vertical():
+            # System status section
+            yield Static("System Status", classes="status-title")
+            yield Static(id="status-text")
+            
+            # Servo position gauges
+            yield Static("Servo Positions", classes="status-title")
+            yield AnalogGauge("Pan", value=self.pan_position, min_value=0, max_value=1000, id="pan-gauge")
+            yield AnalogGauge("Tilt", value=self.tilt_position, min_value=0, max_value=1000, id="tilt-gauge")
         
     def update_status(self, status_lines):
         """Update the status lines."""
         self.status_lines = status_lines
-        self.refresh()
+        # Update the status text
+        status_text = self.query_one("#status-text", Static)
+        status_text.update("\n".join(self.status_lines))
+    
+    def update_servo_position(self, servo_type, position):
+        """Update the position of a servo gauge.
+        
+        Args:
+            servo_type: Either 'pan' or 'tilt'
+            position: The new position value (0-1000)
+        """
+        if servo_type.lower() == 'pan':
+            self.pan_position = position
+            gauge = self.query_one("#pan-gauge", AnalogGauge)
+            gauge.update_value(position)
+        elif servo_type.lower() == 'tilt':
+            self.tilt_position = position
+            gauge = self.query_one("#tilt-gauge", AnalogGauge)
+            gauge.update_value(position)
     
     def render(self):
-        """Render the status information."""
-        status_text = Text("\n".join(self.status_lines))
-        return Panel(
-            status_text,
-            title="Status",
-            border_style="blue"
-        )
+        """We don't need to render anything directly as we're using compose."""
+        return ""
 
 class ControlsWidget(Static):
     """Widget to display controls with active key highlighting."""
@@ -378,6 +471,7 @@ class ControlsWidget(Static):
             self._format_key("c", "Center servos"),
             self._format_key("r", "Toggle recording"),
             self._format_key("p", "Toggle preview mode"),
+            self._format_key("g", "Toggle graticule"),
             self._format_key("q", "Quit")
         ]
         
@@ -688,6 +782,7 @@ class ServoApp(App):
         ("c", "center", "Center"),
         ("r", "toggle_recording", "Record"),
         ("p", "toggle_preview", "Preview"),
+        ("g", "toggle_graticule", "Toggle Graticule"),
         ("q", "quit", "Quit"),
     ]
     
@@ -717,11 +812,28 @@ class ServoApp(App):
     
     def on_mount(self):
         """Called when the app is mounted"""
+        # Get the status widget
+        status_widget = self.query_one(StatusWidget)
+        
         # Display initial status
-        self.query_one(StatusWidget).update_status([
+        status_widget.update_status([
             "Starting Textual UI...",
             "Press 'q' to quit"
         ])
+        
+        # Initialize servo gauge positions
+        if self.components:
+            # Get initial servo positions from components
+            pan_position = self.components.get('target_pan', 500)
+            tilt_position = self.components.get('target_tilt', 500)
+        else:
+            # Default positions for test mode
+            pan_position = 500
+            tilt_position = 500
+            
+        # Update gauge values
+        status_widget.update_servo_position('pan', pan_position)
+        status_widget.update_servo_position('tilt', tilt_position)
         
         # Initialize components if available
         if self.components:
@@ -1169,7 +1281,7 @@ class ServoApp(App):
         controls = self.query_one(ControlsWidget)
         
         # Highlight the key when pressed
-        if event.key in "awsdcrpq":
+        if event.key in "awsdcrpqg":
             controls.activate_key(event.key)
             
             # Schedule removal of highlighting after a short delay
@@ -1263,10 +1375,13 @@ class ServoApp(App):
             pan_controller.set_target(new_target)
             
             # Update status
-            self.query_one(StatusWidget).update_status([
+            status_widget = self.query_one(StatusWidget)
+            status_widget.update_status([
                 f"Pan Left: {self.components['target_pan']}",
                 f"Tilt: {self.components.get('target_tilt', 500)}"
             ])
+            # Update the gauge
+            status_widget.update_servo_position('pan', new_target)
         else:
             self.query_one(StatusWidget).update_status(["Pan Left (Test Mode)"])
     
@@ -1280,10 +1395,13 @@ class ServoApp(App):
             pan_controller.set_target(new_target)
             
             # Update status
-            self.query_one(StatusWidget).update_status([
+            status_widget = self.query_one(StatusWidget)
+            status_widget.update_status([
                 f"Pan Right: {self.components['target_pan']}",
                 f"Tilt: {self.components.get('target_tilt', 500)}"
             ])
+            # Update the gauge
+            status_widget.update_servo_position('pan', new_target)
         else:
             self.query_one(StatusWidget).update_status(["Pan Right (Test Mode)"])
     
@@ -1297,10 +1415,13 @@ class ServoApp(App):
             tilt_controller.set_target(new_target)
             
             # Update status
-            self.query_one(StatusWidget).update_status([
+            status_widget = self.query_one(StatusWidget)
+            status_widget.update_status([
                 f"Pan: {self.components.get('target_pan', 500)}",
                 f"Tilt Up: {self.components['target_tilt']}"
             ])
+            # Update the gauge
+            status_widget.update_servo_position('tilt', new_target)
         else:
             self.query_one(StatusWidget).update_status(["Tilt Up (Test Mode)"])
     
@@ -1314,10 +1435,13 @@ class ServoApp(App):
             tilt_controller.set_target(new_target)
             
             # Update status
-            self.query_one(StatusWidget).update_status([
+            status_widget = self.query_one(StatusWidget)
+            status_widget.update_status([
                 f"Pan: {self.components.get('target_pan', 500)}",
                 f"Tilt Down: {self.components['target_tilt']}"
             ])
+            # Update the gauge
+            status_widget.update_servo_position('tilt', new_target)
         else:
             self.query_one(StatusWidget).update_status(["Tilt Down (Test Mode)"])
     
@@ -1334,11 +1458,16 @@ class ServoApp(App):
             self.components['tilt_controller'].set_target(center_position)
             
             # Update status
-            self.query_one(StatusWidget).update_status([
+            status_widget = self.query_one(StatusWidget)
+            status_widget.update_status([
                 "Servos centered",
                 f"Pan: {center_position}",
                 f"Tilt: {center_position}"
             ])
+            
+            # Update both gauges
+            status_widget.update_servo_position('pan', center_position)
+            status_widget.update_servo_position('tilt', center_position)
         else:
             self.query_one(StatusWidget).update_status(["Center (Test Mode)"])
     
@@ -1365,6 +1494,18 @@ class ServoApp(App):
         
         # Update status
         self.query_one(StatusWidget).update_status([f"Preview mode: {self.preview_mode}"])
+    
+    def action_toggle_graticule(self):
+        """Toggle the graticule overlay on the preview."""
+        # Get the preview widget
+        preview_widget = self.query_one(PreviewWidget)
+        
+        # Toggle the graticule
+        graticule_enabled = preview_widget.toggle_graticule()
+        
+        # Update status
+        status = "enabled" if graticule_enabled else "disabled"
+        self.query_one(StatusWidget).update_status([f"Graticule overlay: {status}"])
     
     def action_quit(self):
         """Quit the application."""
@@ -1740,6 +1881,16 @@ class TextualTerminalHandler:
                 status_widget = self._query_widget_with_retry(StatusWidget)
                 if status_widget:
                     status_widget.update_status(status_lines)
+                    
+                    # Update servo position gauges if components are available
+                    if hasattr(self, 'components') and self.components:
+                        # Get current servo positions
+                        pan_position = self.components.get('target_pan', 500)
+                        tilt_position = self.components.get('target_tilt', 500)
+                        
+                        # Update the gauges
+                        status_widget.update_servo_position('pan', pan_position)
+                        status_widget.update_servo_position('tilt', tilt_position)
                 
                 # Update timestamp for rate limiting
                 self.last_terminal_update = time.time()
