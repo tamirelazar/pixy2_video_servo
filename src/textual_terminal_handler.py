@@ -545,8 +545,13 @@ class StatusWidget(Static):
                     yield Static("FPS: 0.0", id="fps-display", classes="metric-value")
                 with Horizontal():
                     yield Static("Memory: 0MB", id="memory-display", classes="metric-value")
-                with Container(id="status-text-container"):
-                    yield Static(id="status-text", classes="status-text")
+
+            # Status text container is now at the same level as other sections
+            # to allow it to span across the grid properly
+            with Container(id="status-text-container", classes="cluster-section"):
+                yield Static("STATUS MESSAGES", classes="status-title")
+                yield Static(id="status-text", classes="status-text")
+                
         logging.debug("StatusWidget compose() completed")
     
     def update_status(self, status_lines):
