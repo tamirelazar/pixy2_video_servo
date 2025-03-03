@@ -1772,13 +1772,61 @@ class TerminalHandler:
     def init_face_tracker(self, config):
         """Initialize face tracker with config"""
         try:
-            self.face_tracker = FaceTracker(config)
+            self.face_tracker = FaceTracker(config, servo_interface=self)
             logging.info("Face tracker initialized successfully")
             logging.debug(f"Face tracker config: {config['face_tracking']}")
         except Exception as e:
             logging.error(f"Failed to initialize face tracker: {str(e)}", exc_info=True)
             self.face_tracker = None
             self.tracking_active = False
+            
+    def increment_pan(self, increment):
+        """Increment the pan servo position by the given amount"""
+        try:
+            # Get current pan position
+            current_pan = self.current_pan if hasattr(self, 'current_pan') else PIXY_RCS_CENTER_POSITION
+            
+            # Calculate new position
+            new_pan = current_pan + increment
+            
+            # Clamp to valid range
+            new_pan = max(0, min(PIXY_RCS_MAX_POS, new_pan))
+            
+            # Update current position
+            self.current_pan = new_pan
+            
+            # Apply to servo
+            pixy.set_servos(int(new_pan), int(self.current_tilt if hasattr(self, 'current_tilt') else PIXY_RCS_CENTER_POSITION))
+            
+            logging.info(f"Incremented pan by {increment} to {new_pan}")
+            return True
+        except Exception as e:
+            logging.error(f"Error incrementing pan: {str(e)}")
+            return False
+            
+    def increment_tilt(self, increment):
+        """Increment the tilt servo position by the given amount"""
+        try:
+            # Get current tilt position
+            current_tilt = self.current_tilt if hasattr(self, 'current_tilt') else PIXY_RCS_CENTER_POSITION
+            
+            # Calculate new position
+            new_tilt = current_tilt + increment
+            
+            # Clamp to valid range
+            new_tilt = max(0, min(PIXY_RCS_MAX_POS, new_tilt))
+            
+            # Update current position
+            self.current_tilt = new_tilt
+            
+            # Apply to servo
+            pixy.set_servos(int(self.current_pan if hasattr(self, 'current_pan') else PIXY_RCS_CENTER_POSITION), int(new_tilt))
+            
+            logging.info(f"Incremented tilt by {increment} to {new_tilt}")
+            return True
+        except Exception as e:
+            logging.error(f"Error incrementing tilt: {str(e)}")
+            return False
 
 def setup_logging(log_level=logging.WARNING, ui_mode=None):
     """Configure logging system with thread-safe queue-based handlers.
@@ -2559,6 +2607,8 @@ def main():
                         help='Set the logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)')
     parser.add_argument("--ui", choices=["standard", "rich", "textual"], 
                         help="Select UI mode (standard, rich, or textual)")
+    parser.add_argument("--test-servos", action="store_true",
+                        help="Run servo movement test after initialization")
     # Add other arguments you might have here...
     ARGS = parser.parse_args()
 
@@ -2838,11 +2888,106 @@ def main():
                 # Short sleep to prevent excessive CPU usage
                 time.sleep(0.01)
         
+        # Short sleep to prevent excessive CPU usage
+        time.sleep(0.01)
+        
         # Start audio sync thread if audio is enabled
         if CONFIG.get('audio', {}).get('enabled', False):
             audio_sync_thread = threading.Thread(target=audio_sync_worker)
             audio_sync_thread.daemon = True
             audio_sync_thread.start()
+        
+        # Initialize face tracker
+        terminal.init_face_tracker(CONFIG)
+        
+        # Run servo test if requested
+        if ARGS.test_servos and terminal.face_tracker:
+            logging.info("Running servo movement test...")
+            terminal.face_tracker.test_servo_movement()
+            logging.info("Servo movement test completed")
+        
+        # Create a stop event for the face tracking thread
+        face_tracking_stop_event = threading.Event()
+        
+        # Add face tracking thread
+        def face_tracking_worker(stop_event):
+            """Worker thread for face tracking"""
+            logging.info("**** FACE TRACKING THREAD STARTED ****")
+            frame_count = 0
+            last_update = time.time()
+            logger = logging.getLogger(__name__)
+            
+            while True:
+                try:
+                    if stop_event.is_set():
+                        logging.info("**** FACE TRACKING THREAD STOPPING ****")
+                        break
+                        
+                    if not terminal.tracking_active:
+                        time.sleep(0.1)  # Don't busy-wait when tracking is not active
+                        continue
+                        
+                    frame_count += 1
+                    if frame_count % 10 == 0:  # Log every 10 frames to avoid flooding
+                        logging.info(f"Face tracking thread processed {frame_count} frames")
+                    
+                    # Get the current frame
+                    if terminal.current_frame is None:
+                        time.sleep(0.01)
+                        continue
+                    
+                    # Process the frame for face detection
+                    faces = terminal.face_tracker.detect_faces(terminal.current_frame)
+                    
+                    if faces:
+                        # Get the largest face for tracking
+                        x, y, w, h = faces[0]
+                        
+                        # Calculate center of face and frame
+                        face_center_x = x + w // 2
+                        face_center_y = y + h // 2
+                        frame_center_x = terminal.current_frame.shape[1] // 2
+                        frame_center_y = terminal.current_frame.shape[0] // 2
+                        
+                        # Calculate tracking error (distance from center)
+                        error_x = face_center_x - frame_center_x
+                        error_y = face_center_y - frame_center_y
+                        
+                        # Apply proportional control to adjust servo positions
+                        pan_adjustment, tilt_adjustment = terminal.face_tracker.update_tracking(error_x, error_y)
+                        
+                        # Update servo positions if tracking is enabled
+                        if terminal.tracking_active and terminal.face_tracker.tracking_enabled:
+                            # Calculate new positions (assuming we have access to current positions)
+                            current_pan = pan_controller.current_position
+                            current_tilt = tilt_controller.current_position
+                            
+                            # Set new target positions
+                            new_pan = current_pan + pan_adjustment
+                            new_tilt = current_tilt + tilt_adjustment
+                            
+                            # Ensure values are within the valid range
+                            new_pan = max(0, min(1000, new_pan))
+                            new_tilt = max(0, min(1000, new_tilt))
+                            
+                            # Update servo positions
+                            pan_controller.set_target(new_pan)
+                            tilt_controller.set_target(new_tilt)
+                            
+                        if frame_count % 10 == 0:  # Log every 10 frames
+                            logging.debug(f"Face tracking error: x={error_x}, y={error_y}")
+                    
+                except Exception as e:
+                    logger.error(f"Face tracking error: {str(e)}")
+                    traceback.print_exc()
+                    time.sleep(0.1)  # Prevent tight loop in case of recurring errors
+                    
+                # Limit update rate
+                time.sleep(0.01)
+                
+        # Start the face tracking thread
+        face_tracking_thread = threading.Thread(target=face_tracking_worker, args=(face_tracking_stop_event,), daemon=True)
+        face_tracking_thread.start()
         
         # Helper function to handle key presses
         def handle_key_press(key):
@@ -3194,92 +3339,6 @@ def main():
 
             # Small sleep to prevent CPU hogging
             time.sleep(0.001)
-
-        # Initialize face tracker
-        terminal.init_face_tracker(CONFIG)
-        
-        # Create a stop event for the face tracking thread
-        face_tracking_stop_event = threading.Event()
-        
-        # Add face tracking thread
-        def face_tracking_worker(stop_event):
-            """Worker thread for face tracking"""
-            logging.info("**** FACE TRACKING THREAD STARTED ****")
-            frame_count = 0
-            last_update = time.time()
-            logger = logging.getLogger(__name__)
-            
-            while True:
-                try:
-                    if stop_event.is_set():
-                        logging.info("**** FACE TRACKING THREAD STOPPING ****")
-                        break
-                        
-                    if not terminal.tracking_active:
-                        time.sleep(0.1)  # Don't busy-wait when tracking is not active
-                        continue
-                        
-                    frame_count += 1
-                    if frame_count % 10 == 0:  # Log every 10 frames to avoid flooding
-                        logging.info(f"Face tracking thread processed {frame_count} frames")
-                    
-                    # Get the current frame
-                    if terminal.current_frame is None:
-                        time.sleep(0.01)
-                        continue
-                    
-                    # Process the frame for face detection
-                    faces = terminal.face_tracker.detect_faces(terminal.current_frame)
-                    
-                    if faces:
-                        # Get the largest face for tracking
-                        x, y, w, h = faces[0]
-                        
-                        # Calculate center of face and frame
-                        face_center_x = x + w // 2
-                        face_center_y = y + h // 2
-                        frame_center_x = terminal.current_frame.shape[1] // 2
-                        frame_center_y = terminal.current_frame.shape[0] // 2
-                        
-                        # Calculate tracking error (distance from center)
-                        error_x = face_center_x - frame_center_x
-                        error_y = face_center_y - frame_center_y
-                        
-                        # Apply proportional control to adjust servo positions
-                        pan_adjustment, tilt_adjustment = terminal.face_tracker.update_tracking(error_x, error_y)
-                        
-                        # Update servo positions if tracking is enabled
-                        if terminal.tracking_active and terminal.face_tracker.tracking_enabled:
-                            # Calculate new positions (assuming we have access to current positions)
-                            current_pan = pan_controller.current_position
-                            current_tilt = tilt_controller.current_position
-                            
-                            # Set new target positions
-                            new_pan = current_pan + pan_adjustment
-                            new_tilt = current_tilt + tilt_adjustment
-                            
-                            # Ensure values are within the valid range
-                            new_pan = max(0, min(1000, new_pan))
-                            new_tilt = max(0, min(1000, new_tilt))
-                            
-                            # Update servo positions
-                            pan_controller.set_target(new_pan)
-                            tilt_controller.set_target(new_tilt)
-                            
-                        if frame_count % 10 == 0:  # Log every 10 frames
-                            logging.debug(f"Face tracking error: x={error_x}, y={error_y}")
-                    
-                except Exception as e:
-                    logger.error(f"Face tracking error: {str(e)}")
-                    traceback.print_exc()
-                    time.sleep(0.1)  # Prevent tight loop in case of recurring errors
-                    
-                # Limit update rate
-                time.sleep(0.01)
-                
-        # Start the face tracking thread
-        face_tracking_thread = threading.Thread(target=face_tracking_worker, args=(face_tracking_stop_event,), daemon=True)
-        face_tracking_thread.start()
 
     except KeyboardInterrupt:
         exit_event.set()  # Signal threads to exit

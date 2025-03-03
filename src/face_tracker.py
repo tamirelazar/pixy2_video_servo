@@ -2,14 +2,18 @@ import cv2
 import numpy as np
 from typing import Optional, Tuple, List
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
 class FaceTracker:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, servo_interface=None):
         """Initialize the face tracker with configuration parameters."""
         self.logger = logging.getLogger(f"{__name__}.FaceTracker")
         self.face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
+        
+        # Store servo interface for tracking
+        self.servo_interface = servo_interface
         
         # Get config values with defaults
         self.frame_width = config.get('camera_width', 320)
@@ -140,3 +144,54 @@ class FaceTracker:
         except Exception as e:
             self.logger.error(f"Error updating tracking: {str(e)}", exc_info=True)
             return 0.0, 0.0  # Return no adjustment in case of error 
+
+    def test_servo_movement(self):
+        """Test function to verify servo control is working"""
+        try:
+            # Import pixy directly to control servos
+            import pixy
+            import time
+            from video_servo_interface import PIXY_RCS_CENTER_POSITION
+            
+            print("Testing servo movement...")
+            center_pos = PIXY_RCS_CENTER_POSITION
+            
+            # Get current positions to return to later
+            current_pan = center_pos
+            current_tilt = center_pos
+            
+            # Test pan movement: left
+            print("Testing pan movement: left")
+            test_pan = center_pos - 100
+            pixy.set_servos(int(test_pan), int(current_tilt))
+            time.sleep(1)
+            
+            # Test pan movement: right
+            print("Testing pan movement: right")
+            test_pan = center_pos + 100
+            pixy.set_servos(int(test_pan), int(current_tilt))
+            time.sleep(1)
+            
+            # Test tilt movement: up
+            print("Testing tilt movement: up")
+            test_tilt = center_pos - 100
+            pixy.set_servos(int(center_pos), int(test_tilt))
+            time.sleep(1)
+            
+            # Test tilt movement: down
+            print("Testing tilt movement: down")
+            test_tilt = center_pos + 100
+            pixy.set_servos(int(center_pos), int(test_tilt))
+            time.sleep(1)
+            
+            # Return to center position
+            print("Returning to center position")
+            pixy.set_servos(int(center_pos), int(center_pos))
+            
+            print("Servo test complete")
+            return True
+        except Exception as e:
+            print(f"Error during servo test: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return False 
