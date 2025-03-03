@@ -28,6 +28,7 @@ import gc
 import queue
 # Import the AnalogGauge widget
 from widgets.analog_gauge import AnalogGauge
+from widgets.control_panel import ControlPanel  # Import the ControlPanel widget
 
 # Create a console for rich output
 console = Console()
@@ -310,15 +311,24 @@ class PreviewWidget(Static):
                 if self.show_graticule:
                     from rich.text import Text
                     graticule = Text()
-                    # Create horizontal lines
-                    h_lines = max(2, new_height // 4)
+                    
+                    # Calculate grid dimensions - simplified version
+                    h_lines = max(2, new_height // 4)  # Horizontal lines
+                    
+                    # Create simple horizontal grid lines
                     for i in range(h_lines):
                         y_pos = i * (new_height // h_lines)
-                        line = " " * new_width
-                        graticule.append(line + "\n", style="yellow dim")
-                    # Add frame counter in analog style
+                        # Simple horizontal line with measurement
+                        h_line = f"──── {i * 100 // h_lines:03d} ────"
+                        # Ensure line spans the width
+                        h_line = h_line.ljust(new_width, '─')
+                        graticule.append(h_line + "\n", style="yellow dim")
+                    
+                    # Add simple frame counter in oscilloscope style
                     frame_count = f"FRAME: {self.frames_processed:08d}"
-                    graticule.append("\n" + frame_count, style="green bold")
+                    timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+                    graticule.append(f"\n⚡ {frame_count} ⚡ T: {timestamp}", style="green bold")
+                    
                     graticule_text = graticule
                 
                 # Convert to ASCII/ANSI art
@@ -350,11 +360,11 @@ class PreviewWidget(Static):
                     # Calculate current time for display
                     current_time = datetime.now().strftime("%H:%M:%S.%f")[:-3]
                     
-                    # Return the panel with the image and analog-style border
+                    # Return the panel with the image and oscilloscope-style border - simplified styling
                     return Panel(
                         group, 
-                        title=f"[bold yellow]Analog Video Monitor[/bold yellow]", 
-                        subtitle=f"[dim]T: {current_time} | F: {self.frames_processed}[/dim]",
+                        title=f"[bold yellow]OSCILLOSCOPE MONITOR[/bold yellow]", 
+                        subtitle=f"[dim]TIME: {current_time} | SWEEP: {self.frames_processed // 10}[/dim]",
                         border_style="bright_blue", 
                         box=DOUBLE,
                         padding=(0, 1)
@@ -613,6 +623,37 @@ class ServoApp(App):
         color: $yellow 30%;
         layer: overlay;
     }
+    
+    /* Oscilloscope styling */
+    .oscilloscope-border {
+        border: double $bright-yellow;
+        background: $bg0;
+        color: $fg0;
+    }
+    
+    .oscilloscope-grid {
+        color: $yellow 40%;
+        layer: overlay;
+    }
+    
+    .oscilloscope-tick {
+        color: $bright-yellow;
+    }
+    
+    .oscilloscope-measurement {
+        color: $bright-aqua;
+        text-style: bold;
+    }
+    
+    .oscilloscope-label {
+        color: $bright-green;
+        text-style: bold;
+    }
+    
+    .oscilloscope-timestamp {
+        color: $bright-green;
+        text-align: right;
+    }
 
     /* Status panel containers */
     #status-container {
@@ -802,7 +843,7 @@ class ServoApp(App):
             yield Header("Pixy2 Video Servo Control")
         
         with Container(id="controls-container"):
-            yield ControlsWidget(id="controls")
+            yield ControlPanel(id="controls")
         
         with Container(id="preview-container"):
             yield PreviewWidget(id="preview")
@@ -834,6 +875,17 @@ class ServoApp(App):
         # Update gauge values
         status_widget.update_servo_position('pan', pan_position)
         status_widget.update_servo_position('tilt', tilt_position)
+        
+        # Initialize control panel button states
+        control_panel = self.query_one(ControlPanel)
+        # Set initial states based on app state
+        control_panel.toggle_button_state("record", self.recording)
+        control_panel.toggle_button_state("preview-mode", self.preview_mode != "off")
+        
+        # Get graticule state from preview widget if available
+        preview_widget = self.query_one(PreviewWidget)
+        if hasattr(preview_widget, "show_graticule"):
+            control_panel.toggle_button_state("graticule", preview_widget.show_graticule)
         
         # Initialize components if available
         if self.components:
@@ -1277,19 +1329,12 @@ class ServoApp(App):
     
     def on_key(self, event: events.Key) -> None:
         """Handle raw key events for servo control and highlighting active keys."""
-        # Get the controls widget
-        controls = self.query_one(ControlsWidget)
+        # Get the control panel widget
+        control_panel = self.query_one(ControlPanel)
         
-        # Highlight the key when pressed
-        if event.key in "awsdcrpqg":
-            controls.activate_key(event.key)
-            
-            # Schedule removal of highlighting after a short delay
-            def remove_highlight():
-                controls.deactivate_key(event.key)
-            
-            # Schedule the removal after 0.2 seconds
-            self.set_timer(0.2, remove_highlight)
+        # Highlight the key when pressed using the ControlPanel's method
+        if event.key in "awsdcrpgq":
+            control_panel.highlight_key(event.key, duration=0.2)
         
         # Direct servo control for the movement keys
         try:
@@ -1472,8 +1517,12 @@ class ServoApp(App):
             self.query_one(StatusWidget).update_status(["Center (Test Mode)"])
     
     def action_toggle_recording(self):
-        """Toggle recording state."""
+        """Toggle recording on/off."""
         self.recording = not self.recording
+        
+        # Get the control panel and update the button state
+        control_panel = self.query_one(ControlPanel)
+        control_panel.toggle_button_state("record", self.recording)
         
         if self.recording:
             self.query_one(StatusWidget).update_status(["Recording started"])
@@ -1492,6 +1541,10 @@ class ServoApp(App):
         # Update preview widget
         self.query_one(PreviewWidget).set_preview_mode(self.preview_mode)
         
+        # Update control panel button state (active if not "off")
+        control_panel = self.query_one(ControlPanel)
+        control_panel.toggle_button_state("preview-mode", self.preview_mode != "off")
+        
         # Update status
         self.query_one(StatusWidget).update_status([f"Preview mode: {self.preview_mode}"])
     
@@ -1502,6 +1555,10 @@ class ServoApp(App):
         
         # Toggle the graticule
         graticule_enabled = preview_widget.toggle_graticule()
+        
+        # Update control panel button state
+        control_panel = self.query_one(ControlPanel)
+        control_panel.toggle_button_state("graticule", graticule_enabled)
         
         # Update status
         status = "enabled" if graticule_enabled else "disabled"
