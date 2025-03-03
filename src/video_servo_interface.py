@@ -1780,8 +1780,13 @@ class TerminalHandler:
             self.face_tracker = None
             self.tracking_active = False
 
-def setup_logging(log_level=logging.WARNING):
-    """Configure logging system with thread-safe queue-based handlers."""
+def setup_logging(log_level=logging.WARNING, ui_mode=None):
+    """Configure logging system with thread-safe queue-based handlers.
+    
+    Args:
+        log_level: The logging level to use
+        ui_mode: The UI mode being used (standard, rich, or textual)
+    """
     from logging.handlers import QueueHandler, QueueListener
     import queue
     
@@ -1799,8 +1804,8 @@ def setup_logging(log_level=logging.WARNING):
     # Create handlers list for QueueListener
     handlers = []
     
-    # Add console handler only if log level is INFO or lower
-    if log_level <= logging.INFO:
+    # Add console handler only if log level is INFO or lower AND we're not using textual UI
+    if log_level <= logging.INFO and ui_mode != "textual":
         console_handler = logging.StreamHandler()
         console_handler.setLevel(log_level)
         console_handler.setFormatter(logging.Formatter('%(levelname)s: %(message)s'))
@@ -2559,7 +2564,7 @@ def main():
 
     # Then later when setting up logging:
     log_level = getattr(logging, ARGS.log_level.upper(), logging.INFO)  # Convert to uppercase here
-    log_file, terminal = setup_logging(log_level=log_level)
+    log_file, terminal = setup_logging(log_level=log_level, ui_mode=ARGS.ui)
     
     # Set the initial configuration
     CONFIG = load_config()
