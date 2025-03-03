@@ -450,87 +450,181 @@ class StatusWidget(Static):
     """Instrument cluster style status display for video servo interface."""
     
     # Reactive properties for real-time updates
-    pan_position = reactive(500)  # Default center position
+    pan_position = reactive(500)
     tilt_position = reactive(500)
     recording_active = reactive(False)
-    camera_active = reactive(True)
-    servo_active = reactive(True)
+    camera_active = reactive(False)
+    servo_active = reactive(False)
     fps = reactive(0.0)
-    memory_usage = reactive(0.0)
+    memory_usage = reactive(0)
     
     def __init__(self, *args, **kwargs):
+        """Initialize the widget and set up logging."""
         super().__init__(*args, **kwargs)
-        self.status_lines = []
-        
+        self.log_initialized = False
+        try:
+            import logging
+            self.logger = logging.getLogger("StatusWidget")
+            self.log_initialized = True
+            self.logger.info("StatusWidget initialized")
+        except ImportError:
+            pass
+    
+    def on_mount(self) -> None:
+        """Called when widget is mounted in the DOM."""
+        try:
+            import logging
+            logging.info("StatusWidget mounted in the DOM!")
+            print("StatusWidget mounted in the DOM!")
+            
+            # Log parent information
+            if self.parent:
+                logging.info(f"StatusWidget parent: {self.parent}")
+                print(f"StatusWidget parent: {self.parent}")
+            else:
+                logging.info("StatusWidget has no parent!")
+                print("StatusWidget has no parent!")
+                
+            # Log siblings information
+            if hasattr(self, 'siblings') and self.siblings:
+                logging.info(f"StatusWidget siblings: {self.siblings}")
+                print(f"StatusWidget siblings: {self.siblings}")
+            else:
+                logging.info("StatusWidget has no siblings!")
+                print("StatusWidget has no siblings!")
+            
+            # Initialize the widget state here
+            self.camera_active = True  # Set initial state
+            self.servo_active = True   # Set initial state
+            
+            # Force a refresh to ensure the widget is rendered
+            self.refresh()
+        except Exception as e:
+            import traceback
+            logging.error(f"Error in StatusWidget.on_mount: {e}")
+            logging.error(traceback.format_exc())
+            print(f"Error in StatusWidget.on_mount: {e}")
+            print(traceback.format_exc())
+    
     def compose(self) -> ComposeResult:
         """Create the instrument cluster layout."""
-        with Container(classes="instrument-cluster"):
+        import logging
+        logging.debug("StatusWidget compose() called")
+        
+        # Create a container with explicit height and width to ensure visibility
+        with Container(classes="instrument-cluster", id="instrument-cluster"):
             # Status LED indicators section
             with Container(id="status-leds", classes="cluster-section"):
-                yield Static("System Status", classes="status-title")
-                with Horizontal():
+                yield Static("SYSTEM STATUS", classes="status-title")
+                
+                # Recording status row
+                with Horizontal(classes="led-row"):
                     yield StatusLED(id="recording-led", classes="status-led")
                     yield Static("Recording", classes="led-label")
+                
+                # Camera status row
+                with Horizontal(classes="led-row"):
                     yield StatusLED(id="camera-led", classes="status-led")
                     yield Static("Camera", classes="led-label")
+                
+                # Servo status row
+                with Horizontal(classes="led-row"):
                     yield StatusLED(id="servo-led", classes="status-led")
                     yield Static("Servo", classes="led-label")
             
             # Servo position gauges section
             with Container(id="servo-positions", classes="cluster-section"):
-                yield Static("Servo Positions", classes="status-title")
+                yield Static("SERVO POSITIONS", classes="status-title")
                 yield AnalogGauge("Pan", value=self.pan_position, min_value=0, max_value=1000, id="pan-gauge")
                 yield AnalogGauge("Tilt", value=self.tilt_position, min_value=0, max_value=1000, id="tilt-gauge")
             
             # Performance metrics section
             with Container(id="performance-metrics", classes="cluster-section"):
-                yield Static("System Metrics", classes="status-title")
+                yield Static("SYSTEM METRICS", classes="status-title")
                 with Horizontal():
-                    yield Static("FPS: 0.0", id="fps-display")
-                    yield Static("Memory: 0MB", id="memory-display")
-                yield Static(id="status-text")
-
+                    yield Static("FPS: 0.0", id="fps-display", classes="metric-value")
+                with Horizontal():
+                    yield Static("Memory: 0MB", id="memory-display", classes="metric-value")
+                with Container(id="status-text-container"):
+                    yield Static(id="status-text", classes="status-text")
+        logging.debug("StatusWidget compose() completed")
+    
     def update_status(self, status_lines):
         """Update the status lines."""
+        import logging
+        logging.debug(f"StatusWidget.update_status called with {len(status_lines)} lines")
         self.status_lines = status_lines
-        status_text = self.query_one("#status-text", Static)
-        status_text.update("\n".join(self.status_lines))
+        try:
+            status_text = self.query_one("#status-text", Static)
+            status_text.update("\n".join(self.status_lines))
+        except Exception as e:
+            logging.error(f"Error updating status text: {e}")
     
     def update_servo_position(self, servo_type, position):
         """Update the position of a servo gauge."""
-        if servo_type.lower() == 'pan':
-            self.pan_position = position
-            gauge = self.query_one("#pan-gauge", AnalogGauge)
-            gauge.update_value(position)
-        elif servo_type.lower() == 'tilt':
-            self.tilt_position = position
-            gauge = self.query_one("#tilt-gauge", AnalogGauge)
-            gauge.update_value(position)
+        import logging
+        logging.debug(f"StatusWidget.update_servo_position called with {servo_type}={position}")
+        try:
+            if servo_type.lower() == 'pan':
+                self.pan_position = position
+                gauge = self.query_one("#pan-gauge", AnalogGauge)
+                gauge.update_value(position)
+            elif servo_type.lower() == 'tilt':
+                self.tilt_position = position
+                gauge = self.query_one("#tilt-gauge", AnalogGauge)
+                gauge.update_value(position)
+        except Exception as e:
+            logging.error(f"Error updating servo position: {e}")
     
     def watch_recording_active(self, recording: bool) -> None:
         """Watch for changes in recording state."""
-        led = self.query_one("#recording-led", StatusLED)
-        led.set_status("active" if recording else "inactive")
+        import logging
+        logging.debug(f"StatusWidget.watch_recording_active: {recording}")
+        try:
+            led = self.query_one("#recording-led", StatusLED)
+            led.set_status("active" if recording else "inactive")
+        except Exception as e:
+            logging.error(f"Error updating recording LED: {e}")
     
     def watch_camera_active(self, active: bool) -> None:
         """Watch for changes in camera state."""
-        led = self.query_one("#camera-led", StatusLED)
-        led.set_status("active" if active else "inactive")
+        import logging
+        logging.debug(f"StatusWidget.watch_camera_active: {active}")
+        try:
+            led = self.query_one("#camera-led", StatusLED)
+            led.set_status("active" if active else "inactive")
+        except Exception as e:
+            logging.error(f"Error updating camera LED: {e}")
     
     def watch_servo_active(self, active: bool) -> None:
         """Watch for changes in servo state."""
-        led = self.query_one("#servo-led", StatusLED)
-        led.set_status("active" if active else "inactive")
+        import logging
+        logging.debug(f"StatusWidget.watch_servo_active: {active}")
+        try:
+            led = self.query_one("#servo-led", StatusLED)
+            led.set_status("active" if active else "inactive")
+        except Exception as e:
+            logging.error(f"Error updating servo LED: {e}")
     
     def watch_fps(self, fps: float) -> None:
         """Watch for changes in FPS."""
-        display = self.query_one("#fps-display", Static)
-        display.update(f"FPS: {fps:.1f}")
+        import logging
+        logging.debug(f"StatusWidget.watch_fps: {fps}")
+        try:
+            display = self.query_one("#fps-display", Static)
+            display.update(f"FPS: {fps:.1f}")
+        except Exception as e:
+            logging.error(f"Error updating FPS display: {e}")
     
     def watch_memory_usage(self, memory: float) -> None:
         """Watch for changes in memory usage."""
-        display = self.query_one("#memory-display", Static)
-        display.update(f"Memory: {memory:.0f}MB")
+        import logging
+        logging.debug(f"StatusWidget.watch_memory_usage: {memory}")
+        try:
+            display = self.query_one("#memory-display", Static)
+            display.update(f"Memory: {memory:.0f}MB")
+        except Exception as e:
+            logging.error(f"Error updating memory display: {e}")
 
 class ControlsWidget(Static):
     """Widget to display controls with active key highlighting."""
@@ -580,396 +674,11 @@ class ControlsWidget(Static):
 class ServoApp(App):
     """Main application class for the video servo interface."""
     
-    CSS = """
-    /* Gruvbox Dark Theme Colors */
-    $bg: #282828;
-    $bg0: #1d2021;
-    $bg1: #3c3836;
-    $bg2: #504945;
-    $bg3: #665c54;
-    $bg4: #7c6f64;
-
-    /* Gruvbox Dark Foreground Colors */
-    $fg: #ebdbb2;
-    $fg0: #fbf1c7;
-    $fg1: #ebdbb2;
-    $fg2: #d5c4a1;
-    $fg3: #bdae93;
-    $fg4: #a89984;
-
-    /* Gruvbox Accent Colors */
-    $red: #cc241d;
-    $green: #98971a;
-    $yellow: #d79921;
-    $blue: #458588;
-    $purple: #b16286;
-    $aqua: #689d6a;
-    $orange: #d65d0e;
-
-    /* Gruvbox Bright Accent Variants */
-    $bright-red: #fb4934;
-    $bright-green: #b8bb26;
-    $bright-yellow: #fabd2f;
-    $bright-blue: #83a598;
-    $bright-purple: #d3869b;
-    $bright-aqua: #8ec07c;
-    $bright-orange: #fe8019;
-
-    /* Textual Standard Variables Remapped to Gruvbox */
-    $primary: $aqua;
-    $secondary: $orange;
-    $success: $green;
-    $warning: $yellow;
-    $error: $red;
-    $accent: $purple;
-
-    $panel: $bg1;
-    $surface: $bg;
-    $background: $bg0;
-    $text: $fg;
-    $text-muted: $fg4;
-    $text-disabled: $fg3;
-    $highlight: $bright-yellow;
-    $border: $bg3;
-
-    /* Special Purpose Colors */
-    $recording-indicator: $bright-red;
-    $gauge-track: $bg3;
-    $gauge-indicator: $bright-yellow;
-    $control-button: $bg2;
-    $control-button-hover: $bg3;
-    $control-button-active: $bright-orange;
-
-    /* Base app styling */
-    ServoApp {
-        background: $bg0;
-        color: $fg;
-    }
-
-    Screen {
-        background: $bg0;
-        color: $fg;
-    }
-
-    /* Header styling */
-    Header {
-        background: $bg1;
-        color: $fg0;
-        text-align: center;
-        text-style: bold;
-        border-bottom: solid $aqua;
-    }
-
-    #header-container {
-        dock: top;
-        height: 3;
-        background: $bg1;
-        color: $fg0;
-        text-align: center;
-        text-style: bold;
-        border-bottom: solid $aqua;
-        column-span: 2;
-    }
-
-    /* Main layout containers using grid */
-    #main-container {
-        layout: grid;
-        grid-size: 2;
-        grid-rows: 1fr;
-        grid-columns: 2fr 1fr;
-        grid-gutter: 1;
-        height: 100%;
-    }
-
-    /* Preview panel */
-    #preview-container {
-        height: 100%;
-        min-height: 12;
-        background: $bg;
-        border: solid $bg3;
-        padding: 0;
-    }
-
-    .preview-frame {
-        width: 100%;
-        height: 100%;
-        border: solid $bg2;
-        background: $bg0;
-    }
-
-    .graticule-overlay {
-        color: $yellow 30%;
-        layer: overlay;
-    }
-    
-    /* Oscilloscope styling */
-    .oscilloscope-border {
-        border: double $bright-yellow;
-        background: $bg0;
-        color: $fg0;
-    }
-    
-    .oscilloscope-grid {
-        color: $yellow 40%;
-        layer: overlay;
-    }
-    
-    .oscilloscope-tick {
-        color: $bright-yellow;
-    }
-    
-    .oscilloscope-measurement {
-        color: $bright-aqua;
-        text-style: bold;
-    }
-    
-    .oscilloscope-label {
-        color: $bright-green;
-        text-style: bold;
-    }
-    
-    .oscilloscope-timestamp {
-        color: $bright-green;
-        text-align: right;
-    }
-
-    /* Status panel containers */
-    #status-container {
-        layout: vertical;
-        background: $bg1;
-        border: solid $bg3;
-        padding: 1;
-        height: 100%;
-        min-height: 12;
-    }
-
-    .status-section {
-        height: auto;
-        border: solid $bg2;
-        margin-bottom: 1;
-        padding: 1;
-    }
-
-    .status-title {
-        text-align: center;
-        color: $bright-aqua;
-        text-style: bold;
-    }
-
-    /* Servo position indicators */
-    .servo-gauge {
-        height: 3;
-        margin: 1 0;
-    }
-
-    .gauge-track {
-        color: $gauge-track;
-    }
-
-    .gauge-indicator {
-        color: $gauge-indicator;
-    }
-
-    .gauge-label {
-        color: $fg3;
-        text-style: italic;
-    }
-
-    .gauge-value {
-        text-align: right;
-        color: $fg1;
-        text-style: bold;
-    }
-
-    /* Control panel */
-    #controls-container {
-        dock: bottom;
-        height: 7;
-        min-height: 7;
-        background: $bg1;
-        border: solid $bg3;
-        padding: 1;
-        column-span: 2;
-    }
-
-    .control-button {
-        margin: 0 1;
-        min-width: 16;
-        background: $control-button;
-        color: $fg2;
-        border: solid $bg3;
-    }
-
-    .control-button:hover {
-        background: $control-button-hover;
-        color: $fg0;
-    }
-
-    .control-button.-active {
-        background: $control-button-active;
-        color: $bg0;
-        text-style: bold;
-    }
-
-    .control-key {
-        color: $bright-yellow;
-        text-style: bold;
-    }
-
-    /* Recording indicator */
-    .recording-indicator {
-        background: $red;
-        color: $fg0;
-        text-style: bold blink;
-        text-align: center;
-        padding: 0 1;
-        border: solid $recording-indicator;
-    }
-
-    /* FPS display */
-    .fps-display {
-        text-align: right;
-        padding: 0 1;
-        color: $bright-aqua;
-    }
-
-    /* Status widget styling */
-    StatusWidget {
-        background: $bg;
-        border: solid $bg3;
-        color: $fg;
-        padding: 1;
-        height: 100%;
-    }
-
-    /* Preview widget styling */
-    PreviewWidget {
-        background: $bg0;
-        border: solid $bg3;
-        height: 100%;
-    }
-
-    /* Controls widget styling */
-    ControlsWidget {
-        background: $bg1;
-        color: $fg;
-        height: auto;
-        padding: 1;
-    }
-
-    /* Panel styling */
-    Panel {
-        background: $bg1;
-        color: $fg;
-        border: solid $bg3;
-    }
-
-    /* Label styling */
-    Label {
-        color: $fg;
-    }
-
-    /* Footer styling */
-    Footer {
-        background: $bg1;
-        color: $fg4;
-        border-top: solid $bg3;
-    }
-
-    /* Static widget base styling */
-    Static {
-        color: $fg;
-    }
-
-    /* Container styling */
-    Container {
-        background: $bg0;
-    }
-
-    /* Horizontal and Vertical containers */
-    Horizontal, Vertical {
-        background: transparent;
-    }
-
-    /* Status Widget Instrument Cluster Styling */
-    .instrument-cluster {
-        background: $bg0;
-        border: double $bright-yellow;
-        padding: 1;
-        height: 100%;
-    }
-
-    .cluster-section {
-        border-bottom: solid $bg3;
-        padding: 1;
-        margin-bottom: 1;
-    }
-
-    .cluster-section:last-of-type {
-        border-bottom: none;
-    }
-
-    /* Status LED styling */
-    .status-led {
-        min-width: 3;
-        margin-right: 1;
-        color: $bg3;  /* Inactive default color */
-    }
-    
-    .status-led.-active {
-        color: $bright-green;
-        text-style: bold;
-    }
-    
-    .status-led.-inactive {
-        color: $bg3;
-    }
-    
-    .status-led.-warning {
-        color: $bright-yellow;
-        text-style: bold;
-    }
-    
-    .status-led.-error {
-        color: $bright-red;
-        text-style: bold blink;
-    }
-    
-    /* LED label styling */
-    .led-label {
-        color: $fg3;
-        margin-right: 2;
-    }
-    
-    /* Status Widget Sections */
-    #status-leds {
-        height: auto;
-    }
-
-    #servo-positions {
-        height: auto;
-    }
-
-    #performance-metrics {
-        height: auto;
-    }
-
-    #fps-display, #memory-display {
-        margin-right: 2;
-        color: $bright-aqua;
-        text-style: bold;
-    }
-
-    .status-title {
-        color: $bright-yellow;
-        text-style: bold;
-        text-align: center;
-        margin-bottom: 1;
-    }
-    """
+    CSS_PATH = "servo_ui.tcss"  # Add this line
     
     # Define key bindings
     BINDINGS = [
+        ("q", "quit", "Quit"),
         ("a", "pan_left", "Pan Left"),
         ("d", "pan_right", "Pan Right"),
         ("w", "tilt_up", "Tilt Up"),
@@ -978,7 +687,6 @@ class ServoApp(App):
         ("r", "toggle_recording", "Record"),
         ("p", "toggle_preview", "Preview"),
         ("g", "toggle_graticule", "Toggle Graticule"),
-        ("q", "quit", "Quit"),
     ]
     
     def __init__(self, components=None):
@@ -1015,7 +723,7 @@ class ServoApp(App):
         with Container(id="controls-container"):
             yield ControlPanel(id="controls")
     
-    def on_mount(self):
+    async def on_mount(self):
         """Event handler called when app is mounted."""
         # Set up initial UI state
         self.title = "Video Servo Interface"
@@ -1036,6 +744,14 @@ class ServoApp(App):
             # Set up status widget with initial data
             status_widget = self.query_one(StatusWidget)
             if status_widget:
+                # Explicitly set reactive properties
+                status_widget.camera_active = True
+                status_widget.servo_active = True
+                status_widget.recording_active = self.recording
+                status_widget.fps = 0.0
+                status_widget.memory_usage = 0
+                
+                # Update status text
                 status_widget.update_status([
                     "System Status: Ready",
                     f"Record Mode: {'Active' if self.recording else 'Standby'}",
@@ -1044,22 +760,28 @@ class ServoApp(App):
                 ])
                 
                 # Initialize servo position gauges to center
-                status_widget.update_servo_position("pan", 90)
-                status_widget.update_servo_position("tilt", 90)
+                status_widget.update_servo_position("pan", 500)
+                status_widget.update_servo_position("tilt", 500)
+                
+                # Force a refresh to ensure the widget is rendered
+                status_widget.refresh()
+                logging.info("StatusWidget initialized in ServoApp")
+            else:
+                logging.error("Failed to find StatusWidget in the DOM")
             
             # Start the capture loop only if we have components
             if self.components:
                 self.start_capture_loop()
             
             # Set up a periodic timer to sync UI state with app state
-            self.set_interval(1.0, self.sync_ui_state)
+            async def periodic_sync():
+                await self.sync_ui_state()
+            self.set_interval(1.0, periodic_sync)
             
         except Exception as e:
-            logging.error(f"Error in on_mount: {e}")
+            logging.error(f"Error in ServoApp.on_mount: {e}")
+            import traceback
             logging.error(traceback.format_exc())
-            # Create error test pattern
-            if preview_widget:
-                self.create_test_pattern("E")  # E for Error
     
     def initialize_components(self):
         """Initialize components for servo control."""
@@ -1505,14 +1227,27 @@ class ServoApp(App):
                                             nonlocal ui_ready
                                             try:
                                                 try:
+                                                    logging.debug(f"Attempting to query StatusWidget, ui_ready={ui_ready}")
                                                     status = self.query_one(StatusWidget)
+                                                    logging.debug(f"StatusWidget found, updating with {len(status_lines)} lines")
                                                     status.update_status(status_lines)
+                                                    
+                                                    # Also update reactive properties
+                                                    logging.debug("Updating StatusWidget reactive properties")
+                                                    process = psutil.Process()  # Get current process
+                                                    status.camera_active = self.components.get('camera_active', True)
+                                                    status.servo_active = self.components.get('servo_active', True)
+                                                    status.recording_active = self.components.get('recording', False)
+                                                    status.fps = self.components.get('fps', 0.0)
+                                                    status.memory_usage = process.memory_info().rss / 1024 / 1024
                                                 except Exception as e:
                                                     logging.debug(f"StatusWidget not found or error: {e}")
+                                                    logging.debug(f"Error details: {traceback.format_exc()}")
                                                     # UI might have been unmounted, mark as not ready
                                                     ui_ready = False
                                             except Exception as e:
                                                 logging.debug(f"Error updating status: {e}")
+                                                logging.debug(f"Error details: {traceback.format_exc()}")
                                                 # UI might have been unmounted, mark as not ready
                                                 ui_ready = False
                                         
@@ -1916,7 +1651,7 @@ class ServoApp(App):
             logging.error(f"Error during camera shutdown: {str(e)}")
             logging.error(traceback.format_exc())
 
-    def sync_ui_state(self) -> None:
+    async def sync_ui_state(self) -> None:
         """
         Synchronize UI state with application state.
         Called periodically to ensure UI reflects current app state.
@@ -1926,6 +1661,9 @@ class ServoApp(App):
             try:
                 status_widget = self.query_one(StatusWidget)
                 if status_widget:
+                    # Log that we found the status widget
+                    self.log.debug("Found StatusWidget, updating state")
+                    
                     # Update reactive properties which will trigger LED updates via watchers
                     status_widget.recording_active = self.recording
                     status_widget.camera_active = hasattr(self, 'camera') and self.camera is not None
@@ -1941,14 +1679,29 @@ class ServoApp(App):
                     if hasattr(self, 'fps'):
                         status_widget.fps = self.fps
                     status_widget.memory_usage = psutil.Process().memory_info().rss / (1024 * 1024)  # MB
+                    
+                    # Update status text
+                    status_widget.update_status([
+                        "System Status: Active",
+                        f"Record Mode: {'Active' if self.recording else 'Standby'}",
+                        f"Servo Position: Pan={getattr(self, 'pan_position', 500)}, Tilt={getattr(self, 'tilt_position', 500)}",
+                        f"Preview Mode: {self.preview_mode}"
+                    ])
+                    
+                    # Force a refresh to ensure the widget is rendered
+                    status_widget.refresh()
+                else:
+                    self.log.warning("StatusWidget not found in DOM")
             except Exception as status_error:
                 self.log.error(f"Error updating status widget: {status_error}")
+                import traceback
+                self.log.error(traceback.format_exc())
             
             # Update control panel button states if available
             try:
                 control_panel = self.query_one(ControlPanel)
                 if control_panel:
-                    control_panel.update_button_states_from_app_state()
+                    await control_panel.update_button_states_from_app_state()
             except Exception as control_error:
                 self.log.error(f"Error updating control panel: {control_error}")
                 
@@ -1957,6 +1710,8 @@ class ServoApp(App):
             
         except Exception as e:
             self.log.error(f"Error synchronizing UI state: {e}")
+            import traceback
+            self.log.error(traceback.format_exc())
 
 class TextualTerminalHandler:
     """Textual-based terminal handler for the video servo interface."""
@@ -2086,6 +1841,16 @@ class TextualTerminalHandler:
                         # Set interface as shown before running to prevent multiple starts
                         self.interface_shown = True
                         logging.info("Starting Textual UI...")
+                        
+                        # Add debug callback to app's on_mount method
+                        original_on_mount = self.app.on_mount
+                        async def wrapped_on_mount():
+                            """Wrapper for on_mount that includes debug logging"""
+                            if original_on_mount:
+                                await original_on_mount()
+                            logging.info("App mounted, debugging widgets...")
+                            self.debug_widgets()
+                        self.app.on_mount = wrapped_on_mount
                         
                         # Run the app in the main thread - this will block until app exits
                         self.app.run()
@@ -2416,3 +2181,72 @@ class TextualTerminalHandler:
         except Exception as e:
             logging.error(f"Exception during frame capture: {str(e)}")
             return None 
+
+    def debug_components(self):
+        """Debug the components dictionary."""
+        import logging
+        logging.info("=== TextualTerminalHandler Debug Info ===")
+        logging.info(f"Components: {list(self.components.keys()) if self.components else 'None'}")
+        logging.info(f"App initialized: {self.app is not None}")
+        logging.info(f"Interface shown: {self.interface_shown}")
+        logging.info(f"Preview mode: {self.preview_mode}")
+        logging.info(f"Performance mode: {self.performance_mode}")
+        logging.info(f"Log file: {self.log_file_name}")
+        
+    def debug_widgets(self):
+        """Debug the widgets in the app."""
+        import logging
+        if not self.app:
+            logging.error("Cannot debug widgets: App not initialized")
+            return
+            
+        try:
+            logging.info("=== Widget Debug Info ===")
+            
+            # Debug StatusWidget
+            status_widget = self.app.query_one("#status", expect_type=StatusWidget, default=None)
+            if status_widget:
+                logging.info("StatusWidget found in DOM")
+                logging.info(f"StatusWidget size: {status_widget.size}")
+                logging.info(f"StatusWidget visible: {status_widget.visible}")
+                logging.info(f"StatusWidget display: {status_widget.display}")
+                logging.info(f"StatusWidget styles: {status_widget.styles}")
+                
+                # Check children
+                children = list(status_widget.children)
+                logging.info(f"StatusWidget has {len(children)} children")
+                for i, child in enumerate(children):
+                    logging.info(f"Child {i}: {child.__class__.__name__} (id={child.id})")
+            else:
+                logging.error("StatusWidget not found in DOM")
+                
+            # Debug PreviewWidget
+            preview_widget = self.app.query_one("#preview", expect_type=PreviewWidget, default=None)
+            if preview_widget:
+                logging.info("PreviewWidget found in DOM")
+                logging.info(f"PreviewWidget size: {preview_widget.size}")
+                logging.info(f"PreviewWidget visible: {preview_widget.visible}")
+            else:
+                logging.error("PreviewWidget not found in DOM")
+                
+            # Debug containers
+            main_container = self.app.query_one("#main-container", default=None)
+            if main_container:
+                logging.info("Main container found")
+                logging.info(f"Main container size: {main_container.size}")
+                logging.info(f"Main container children: {len(list(main_container.children))}")
+            else:
+                logging.error("Main container not found")
+                
+            status_container = self.app.query_one("#status-container", default=None)
+            if status_container:
+                logging.info("Status container found")
+                logging.info(f"Status container size: {status_container.size}")
+                logging.info(f"Status container children: {len(list(status_container.children))}")
+            else:
+                logging.error("Status container not found")
+                
+        except Exception as e:
+            import traceback
+            logging.error(f"Error in debug_widgets: {e}")
+            logging.error(traceback.format_exc())
