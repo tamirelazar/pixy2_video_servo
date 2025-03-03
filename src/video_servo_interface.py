@@ -50,6 +50,12 @@ from audio_recorder import AudioRecorder, combine_audio_video, select_audio_devi
 # Import media synchronization classes
 from media_sync import MediaTimestampGenerator, SynchronizedMediaHandler
 
+# Add import at the top of the file
+from face_tracker import FaceTracker
+
+# Global variable for thread-safe logging
+_queue_listener = None
+
 """
 Movement System Architecture
 ==========================
@@ -343,6 +349,13 @@ DEFAULT_CONFIG = {
     },
     "sync": {
         "buffer_size": 30  # Add this line for sync buffer size
+    },
+    "face_tracking": {
+        "enabled": False,
+        "min_face_size": 100,
+        "tracking_gain": 0.5,
+        "max_pan_angle": 90,
+        "max_tilt_angle": 60
     }
 }
 
@@ -690,6 +703,13 @@ def load_config():
         },
         "sync": {
             "buffer_size": 30  # Add this line for sync buffer size
+        },
+        "face_tracking": {
+            "enabled": False,
+            "min_face_size": 100,
+            "tracking_gain": 0.5,
+            "max_pan_angle": 90,
+            "max_tilt_angle": 60
         }
     }
     
@@ -1599,6 +1619,9 @@ class TerminalHandler:
         self.last_preview_frame = None
         self.preview_mode = "normal"
         self.performance_mode = CONFIG.get('terminal', {}).get('performance_mode', False)
+        self.face_tracker = None  # Will be initialized later
+        self.tracking_active = False
+        self.show_tracking_overlay = True
         
     def suppress_output(self, suppress=True):
         """Temporarily suppress output"""
@@ -1724,48 +1747,94 @@ class TerminalHandler:
             # or display through PIL/OpenCV windows, which is handled elsewhere
             pass
 
-def setup_logging():
-    """Configure logging to write to file without terminal display."""
-    # Ensure output directories exist
-    ensure_output_dir()
+        # Draw face tracking overlay if active
+        if self.tracking_active and self.show_tracking_overlay and self.face_tracker:
+            try:
+                faces = self.face_tracker.detect_faces(frame)
+                if faces:
+                    # Add status line for face tracking
+                    status_lines.append(f"Tracking: {len(faces)} faces detected")
+                    # Draw rectangle around largest face
+                    x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+                    cv2.rectangle(frame, (x, y), (x+w, y+h), (0, 255, 0), 2)
+                    
+                    # Draw center point
+                    center = self.face_tracker.get_largest_face_center(faces)
+                    if center:
+                        cv2.circle(frame, center, 5, (0, 0, 255), -1)
+                        
+                        # Draw line from center to face
+                        frame_center = self.face_tracker.frame_center
+                        cv2.line(frame, frame_center, center, (255, 0, 0), 1)
+            except Exception as e:
+                logging.error(f"Error rendering tracking overlay: {str(e)}", exc_info=True)
+
+    def init_face_tracker(self, config):
+        """Initialize face tracker with config"""
+        try:
+            self.face_tracker = FaceTracker(config)
+            logging.info("Face tracker initialized successfully")
+            logging.debug(f"Face tracker config: {config['face_tracking']}")
+        except Exception as e:
+            logging.error(f"Failed to initialize face tracker: {str(e)}", exc_info=True)
+            self.face_tracker = None
+            self.tracking_active = False
+
+def setup_logging(log_level=logging.WARNING):
+    """Configure logging system with thread-safe queue-based handlers."""
+    from logging.handlers import QueueHandler, QueueListener
+    import queue
     
-    # Generate a timestamp for the log file
+    ensure_output_dir()
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_file = f"output/servo_log_{timestamp}.log"
     
-    # Configure root logger
     root_logger = logging.getLogger()
+    root_logger.setLevel(logging.DEBUG)
     
-    # Remove any existing handlers (prevent duplicate outputs)
+    # Clear existing handlers
     for handler in root_logger.handlers[:]:
         root_logger.removeHandler(handler)
     
-    root_logger.setLevel(logging.DEBUG)
+    # Create handlers list for QueueListener
+    handlers = []
     
-    # Create file handler for detailed logging
-    file_handler = logging.FileHandler(log_file)
+    # Add console handler only if log level is INFO or lower
+    if log_level <= logging.INFO:
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(log_level)
+        console_handler.setFormatter(logging.Formatter('%(levelname)s: %(message)s'))
+        handlers.append(console_handler)
+    
+    # Always add file handler
+    file_handler = logging.FileHandler(log_file, encoding='utf-8')
     file_handler.setLevel(logging.DEBUG)
+    file_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+    handlers.append(file_handler)
     
-    # Create formatters
-    detailed_formatter = logging.Formatter(
-        '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    # Set up queue handler system
+    log_queue = queue.Queue(-1)
+    queue_handler = QueueHandler(log_queue)
+    root_logger.addHandler(queue_handler)
+    
+    # Create queue listener with our actual handlers
+    queue_listener = QueueListener(
+        log_queue,
+        *handlers,
+        respect_handler_level=True
     )
+    queue_listener.start()
     
-    # Set formatters
-    file_handler.setFormatter(detailed_formatter)
+    # Store listener reference and log initialization
+    global _queue_listener
+    _queue_listener = queue_listener
     
-    # Add file handler to root logger (all logs go to file)
-    root_logger.addHandler(file_handler)
-    
-    # Apply the Pixy2 debug filter to the file handler
-    pixy_filter = Pixy2DebugFilter()
-    file_handler.addFilter(pixy_filter)
-    
-    # Log system info (only to file, not console)
     logger = logging.getLogger(__name__)
     logger.info(f"Starting video servo system - Log file: {log_file}")
     logger.info(f"Python version: {sys.version}")
     logger.info(f"Platform: {platform.platform()}")
+    logger.info(f"Logging level set to: {logging.getLevelName(log_level)}")
+    logger.info(f"Thread-safe logging initialized")
     
     # Use factory function to create terminal handler with CONFIG setting
     use_rich_ui = CONFIG.get('terminal', {}).get('use_rich_ui', False)
@@ -1782,6 +1851,15 @@ def finalize_logging(log_file):
     """Insert summary at the start of the log file and close handlers."""
     logger = logging.getLogger(__name__)
     logger.info("Finalizing logging system")
+    
+    # Ensure all records are processed
+    if '_queue_listener' in globals():
+        global _queue_listener
+        _queue_listener.stop()
+    
+    # Flush all handlers first
+    for handler in logging.getLogger().handlers:
+        handler.flush()
     
     # Close all file handlers
     for handler in logging.getLogger().handlers[:]:
@@ -2126,6 +2204,22 @@ def handle_key_event(key, pan_controller, tilt_controller, terminal=None, is_new
         terminal.show_message(f"Quality set to: {terminal.quality_level}")
         return pan_controller.target_position, tilt_controller.target_position
     
+    # Handle face tracking toggle with 'f' key
+    if key in [ord('f'), ord('F')] and is_new_press and terminal:
+        logging.info("**** 'f' KEY PRESSED - TOGGLING FACE TRACKING ****")
+        terminal.tracking_active = not terminal.tracking_active
+        if hasattr(terminal, "face_tracker") and terminal.face_tracker:
+            terminal.face_tracker.tracking_enabled = terminal.tracking_active
+            logging.info(f"**** FACE TRACKING {'ENABLED' if terminal.tracking_active else 'DISABLED'} ****")
+        terminal.show_message(f"Face tracking {'enabled' if terminal.tracking_active else 'disabled'}")
+        return pan_controller.target_position, tilt_controller.target_position
+    
+    # Handle tracking overlay toggle with 'v' key
+    if key in [ord('v'), ord('V')] and is_new_press and terminal:
+        terminal.show_tracking_overlay = not terminal.show_tracking_overlay
+        terminal.show_message(f"Tracking overlay {'enabled' if terminal.show_tracking_overlay else 'disabled'}")
+        return pan_controller.target_position, tilt_controller.target_position
+    
     # Add diagnostic test mode
     if key in [ord('t'), ord('T')]:
         if terminal:
@@ -2450,8 +2544,22 @@ def main():
     
     global CONFIG, VELOCITY_SCALE
     
+    # Add at the start of main function
+    exit_event = threading.Event()
+    
     # Setup logging first thing
-    log_file, terminal_from_logging = setup_logging()
+    parser = argparse.ArgumentParser(description='Video Servo Control System')
+    parser.add_argument('--log-level', default='INFO',
+                        choices=['debug', 'info', 'warning', 'error', 'critical'],  # Lowercase choices
+                        help='Set the logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)')
+    parser.add_argument("--ui", choices=["standard", "rich", "textual"], 
+                        help="Select UI mode (standard, rich, or textual)")
+    # Add other arguments you might have here...
+    ARGS = parser.parse_args()
+
+    # Then later when setting up logging:
+    log_level = getattr(logging, ARGS.log_level.upper(), logging.INFO)  # Convert to uppercase here
+    log_file, terminal = setup_logging(log_level=log_level)
     
     # Set the initial configuration
     CONFIG = load_config()
@@ -2459,7 +2567,7 @@ def main():
     # Initialize variables that will be used in finally block
     fd = None
     old_settings = None
-    terminal = terminal_from_logging  # Use the terminal from setup_logging
+    terminal = terminal  # Use the terminal from setup_logging
     audio_recorder = None
     out = None
     audio_path = None
@@ -2468,24 +2576,18 @@ def main():
     frames_processed = 0
     recording = False
     
-    # Process command line arguments
-    parser = argparse.ArgumentParser(description="Video Servo Interface")
-    parser.add_argument("--ui", choices=["standard", "rich", "textual"], 
-                        help="Select UI mode (standard, rich, or textual)")
-    args = parser.parse_args()
-    
     # Update CONFIG based on command line arguments
-    if args.ui:
-        if args.ui == "rich":
+    if ARGS.ui:
+        if ARGS.ui == "rich":
             CONFIG['terminal']['use_rich_ui'] = True
             CONFIG['terminal']['use_textual_ui'] = False
-        elif args.ui == "textual":
+        elif ARGS.ui == "textual":
             CONFIG['terminal']['use_rich_ui'] = False
             CONFIG['terminal']['use_textual_ui'] = True
         else:  # standard
             CONFIG['terminal']['use_rich_ui'] = False
             CONFIG['terminal']['use_textual_ui'] = False
-
+    
     # Dictionary to store initialized components
     components = {}
     
@@ -2622,7 +2724,7 @@ def main():
                     
                     # If we're using the textual UI, exit after it's done
                     # This prevents the app from continuing in normal mode
-                    if args.ui == "textual":
+                    if ARGS.ui == "textual":
                         logging.info("Textual UI session completed. Exiting as requested by --ui textual flag.")
                         # Clean up resources before exiting
                         try:
@@ -3088,7 +3190,94 @@ def main():
             # Small sleep to prevent CPU hogging
             time.sleep(0.001)
 
+        # Initialize face tracker
+        terminal.init_face_tracker(CONFIG)
+        
+        # Create a stop event for the face tracking thread
+        face_tracking_stop_event = threading.Event()
+        
+        # Add face tracking thread
+        def face_tracking_worker(stop_event):
+            """Worker thread for face tracking"""
+            logging.info("**** FACE TRACKING THREAD STARTED ****")
+            frame_count = 0
+            last_update = time.time()
+            logger = logging.getLogger(__name__)
+            
+            while True:
+                try:
+                    if stop_event.is_set():
+                        logging.info("**** FACE TRACKING THREAD STOPPING ****")
+                        break
+                        
+                    if not terminal.tracking_active:
+                        time.sleep(0.1)  # Don't busy-wait when tracking is not active
+                        continue
+                        
+                    frame_count += 1
+                    if frame_count % 10 == 0:  # Log every 10 frames to avoid flooding
+                        logging.info(f"Face tracking thread processed {frame_count} frames")
+                    
+                    # Get the current frame
+                    if terminal.current_frame is None:
+                        time.sleep(0.01)
+                        continue
+                    
+                    # Process the frame for face detection
+                    faces = terminal.face_tracker.detect_faces(terminal.current_frame)
+                    
+                    if faces:
+                        # Get the largest face for tracking
+                        x, y, w, h = faces[0]
+                        
+                        # Calculate center of face and frame
+                        face_center_x = x + w // 2
+                        face_center_y = y + h // 2
+                        frame_center_x = terminal.current_frame.shape[1] // 2
+                        frame_center_y = terminal.current_frame.shape[0] // 2
+                        
+                        # Calculate tracking error (distance from center)
+                        error_x = face_center_x - frame_center_x
+                        error_y = face_center_y - frame_center_y
+                        
+                        # Apply proportional control to adjust servo positions
+                        pan_adjustment, tilt_adjustment = terminal.face_tracker.update_tracking(error_x, error_y)
+                        
+                        # Update servo positions if tracking is enabled
+                        if terminal.tracking_active and terminal.face_tracker.tracking_enabled:
+                            # Calculate new positions (assuming we have access to current positions)
+                            current_pan = pan_controller.current_position
+                            current_tilt = tilt_controller.current_position
+                            
+                            # Set new target positions
+                            new_pan = current_pan + pan_adjustment
+                            new_tilt = current_tilt + tilt_adjustment
+                            
+                            # Ensure values are within the valid range
+                            new_pan = max(0, min(1000, new_pan))
+                            new_tilt = max(0, min(1000, new_tilt))
+                            
+                            # Update servo positions
+                            pan_controller.set_target(new_pan)
+                            tilt_controller.set_target(new_tilt)
+                            
+                        if frame_count % 10 == 0:  # Log every 10 frames
+                            logging.debug(f"Face tracking error: x={error_x}, y={error_y}")
+                    
+                except Exception as e:
+                    logger.error(f"Face tracking error: {str(e)}")
+                    traceback.print_exc()
+                    time.sleep(0.1)  # Prevent tight loop in case of recurring errors
+                    
+                # Limit update rate
+                time.sleep(0.01)
+                
+        # Start the face tracking thread
+        face_tracking_thread = threading.Thread(target=face_tracking_worker, args=(face_tracking_stop_event,), daemon=True)
+        face_tracking_thread.start()
+
     except KeyboardInterrupt:
+        exit_event.set()  # Signal threads to exit
         if terminal:
             terminal.show_message("Exiting...")
     except Exception as e:
@@ -3102,6 +3291,7 @@ def main():
                 print("Error occurred. Check log file for details.")
 
     finally:
+        exit_event.set()  # Ensure event is cleared on exit
         # Get logger for cleanup operations
         logger = logging.getLogger(__name__)
         
@@ -3198,6 +3388,13 @@ def main():
         print("\nSession completed. Check log file for detailed statistics.")
 
         # Cleanup and finalize log
+        if 'face_tracking_stop_event' in locals():
+            logging.info("Shutting down face tracking thread...")
+            face_tracking_stop_event.set()
+            if 'face_tracking_thread' in locals() and face_tracking_thread.is_alive():
+                face_tracking_thread.join(timeout=1.0)
+            logging.info("Face tracking thread shutdown complete")
+            
         finalize_logging(log_file)
 
 # Add a function to get synchronized frames - can be called from external applications
