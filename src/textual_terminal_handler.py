@@ -10,7 +10,7 @@ import time
 import traceback
 import logging
 import psutil  # Add import for memory tracking
-from textual.app import App
+from textual.app import App, ComposeResult  # Update ComposeResult import
 from textual.containers import Container, Horizontal, Vertical
 from textual.widgets import Static, Header, Footer, Label
 from textual import events
@@ -23,6 +23,8 @@ from rich.align import Align
 from rich.box import DOUBLE  # Import specific box styles directly
 import numpy as np
 from video_servo_interface import ensure_output_dir, combine_audio_video, CONFIG
+from widgets.analog_gauge import AnalogGauge  # Relative import for AnalogGauge
+from widgets.control_panel import ControlPanel  # Import ControlPanel from widgets directory
 from PIL import Image  # Add PIL.Image import for textual-imageview
 import gc
 import queue
@@ -405,41 +407,97 @@ class PreviewWidget(Static):
             box=DOUBLE
         )
 
+class StatusLED(Static):
+    """LED-style indicator for system status."""
+    
+    def __init__(self, status="inactive", id=None, classes=None):
+        """
+        Initialize the LED indicator.
+        
+        Args:
+            status: initial status ('active', 'inactive', 'error', 'warning')
+            id: optional widget ID
+            classes: optional CSS classes
+        """
+        super().__init__("●", id=id, classes=classes)
+        self.status = status
+        self._update_appearance()
+    
+    def set_status(self, status):
+        """Update the LED status."""
+        self.status = status
+        self._update_appearance()
+    
+    def _update_appearance(self):
+        """Update the LED appearance based on status."""
+        # Remove any existing status classes
+        self.remove_class("-active")
+        self.remove_class("-inactive")
+        self.remove_class("-warning")
+        self.remove_class("-error")
+        
+        # Add the appropriate class
+        if self.status == "active":
+            self.add_class("-active")
+        elif self.status == "inactive":
+            self.add_class("-inactive")
+        elif self.status == "warning":
+            self.add_class("-warning")
+        elif self.status == "error":
+            self.add_class("-error")
+
 class StatusWidget(Static):
-    """Widget to display status information and servo position gauges."""
+    """Instrument cluster style status display for video servo interface."""
+    
+    # Reactive properties for real-time updates
+    pan_position = reactive(500)  # Default center position
+    tilt_position = reactive(500)
+    recording_active = reactive(False)
+    camera_active = reactive(True)
+    servo_active = reactive(True)
+    fps = reactive(0.0)
+    memory_usage = reactive(0.0)
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.status_lines = []
-        self.pan_position = 500
-        self.tilt_position = 500
         
-    def compose(self):
-        """Create the status widget layout with gauges."""
-        with Vertical():
-            # System status section
-            yield Static("System Status", classes="status-title")
-            yield Static(id="status-text")
+    def compose(self) -> ComposeResult:
+        """Create the instrument cluster layout."""
+        with Container(classes="instrument-cluster"):
+            # Status LED indicators section
+            with Container(id="status-leds", classes="cluster-section"):
+                yield Static("System Status", classes="status-title")
+                with Horizontal():
+                    yield StatusLED(id="recording-led", classes="status-led")
+                    yield Static("Recording", classes="led-label")
+                    yield StatusLED(id="camera-led", classes="status-led")
+                    yield Static("Camera", classes="led-label")
+                    yield StatusLED(id="servo-led", classes="status-led")
+                    yield Static("Servo", classes="led-label")
             
-            # Servo position gauges
-            yield Static("Servo Positions", classes="status-title")
-            yield AnalogGauge("Pan", value=self.pan_position, min_value=0, max_value=1000, id="pan-gauge")
-            yield AnalogGauge("Tilt", value=self.tilt_position, min_value=0, max_value=1000, id="tilt-gauge")
-        
+            # Servo position gauges section
+            with Container(id="servo-positions", classes="cluster-section"):
+                yield Static("Servo Positions", classes="status-title")
+                yield AnalogGauge("Pan", value=self.pan_position, min_value=0, max_value=1000, id="pan-gauge")
+                yield AnalogGauge("Tilt", value=self.tilt_position, min_value=0, max_value=1000, id="tilt-gauge")
+            
+            # Performance metrics section
+            with Container(id="performance-metrics", classes="cluster-section"):
+                yield Static("System Metrics", classes="status-title")
+                with Horizontal():
+                    yield Static("FPS: 0.0", id="fps-display")
+                    yield Static("Memory: 0MB", id="memory-display")
+                yield Static(id="status-text")
+
     def update_status(self, status_lines):
         """Update the status lines."""
         self.status_lines = status_lines
-        # Update the status text
         status_text = self.query_one("#status-text", Static)
         status_text.update("\n".join(self.status_lines))
     
     def update_servo_position(self, servo_type, position):
-        """Update the position of a servo gauge.
-        
-        Args:
-            servo_type: Either 'pan' or 'tilt'
-            position: The new position value (0-1000)
-        """
+        """Update the position of a servo gauge."""
         if servo_type.lower() == 'pan':
             self.pan_position = position
             gauge = self.query_one("#pan-gauge", AnalogGauge)
@@ -449,9 +507,30 @@ class StatusWidget(Static):
             gauge = self.query_one("#tilt-gauge", AnalogGauge)
             gauge.update_value(position)
     
-    def render(self):
-        """We don't need to render anything directly as we're using compose."""
-        return ""
+    def watch_recording_active(self, recording: bool) -> None:
+        """Watch for changes in recording state."""
+        led = self.query_one("#recording-led", StatusLED)
+        led.set_status("active" if recording else "inactive")
+    
+    def watch_camera_active(self, active: bool) -> None:
+        """Watch for changes in camera state."""
+        led = self.query_one("#camera-led", StatusLED)
+        led.set_status("active" if active else "inactive")
+    
+    def watch_servo_active(self, active: bool) -> None:
+        """Watch for changes in servo state."""
+        led = self.query_one("#servo-led", StatusLED)
+        led.set_status("active" if active else "inactive")
+    
+    def watch_fps(self, fps: float) -> None:
+        """Watch for changes in FPS."""
+        display = self.query_one("#fps-display", Static)
+        display.update(f"FPS: {fps:.1f}")
+    
+    def watch_memory_usage(self, memory: float) -> None:
+        """Watch for changes in memory usage."""
+        display = self.query_one("#memory-display", Static)
+        display.update(f"Memory: {memory:.0f}MB")
 
 class ControlsWidget(Static):
     """Widget to display controls with active key highlighting."""
@@ -499,9 +578,8 @@ class ControlsWidget(Static):
             return f"[bold]{key}[/] : {description}"
 
 class ServoApp(App):
-    """Textual app for the video servo interface."""
+    """Main application class for the video servo interface."""
     
-    # CSS for the app including theme variables
     CSS = """
     /* Gruvbox Dark Theme Colors */
     $bg: #282828;
@@ -812,6 +890,82 @@ class ServoApp(App):
     Horizontal, Vertical {
         background: transparent;
     }
+
+    /* Status Widget Instrument Cluster Styling */
+    .instrument-cluster {
+        background: $bg0;
+        border: double $bright-yellow;
+        padding: 1;
+        height: 100%;
+    }
+
+    .cluster-section {
+        border-bottom: solid $bg3;
+        padding: 1;
+        margin-bottom: 1;
+    }
+
+    .cluster-section:last-of-type {
+        border-bottom: none;
+    }
+
+    /* Status LED styling */
+    .status-led {
+        min-width: 3;
+        margin-right: 1;
+        color: $bg3;  /* Inactive default color */
+    }
+    
+    .status-led.-active {
+        color: $bright-green;
+        text-style: bold;
+    }
+    
+    .status-led.-inactive {
+        color: $bg3;
+    }
+    
+    .status-led.-warning {
+        color: $bright-yellow;
+        text-style: bold;
+    }
+    
+    .status-led.-error {
+        color: $bright-red;
+        text-style: bold blink;
+    }
+    
+    /* LED label styling */
+    .led-label {
+        color: $fg3;
+        margin-right: 2;
+    }
+    
+    /* Status Widget Sections */
+    #status-leds {
+        height: auto;
+    }
+
+    #servo-positions {
+        height: auto;
+    }
+
+    #performance-metrics {
+        height: auto;
+    }
+
+    #fps-display, #memory-display {
+        margin-right: 2;
+        color: $bright-aqua;
+        text-style: bold;
+    }
+
+    .status-title {
+        color: $bright-yellow;
+        text-style: bold;
+        text-align: center;
+        margin-bottom: 1;
+    }
     """
     
     # Define key bindings
@@ -835,6 +989,13 @@ class ServoApp(App):
         self.handler = None
         self.running = True
         self.out = None
+        self.capture_thread = None
+        self.frame_queue = queue.Queue(maxsize=2)  # Initialize queue here
+        self.frame_count = 0
+        self.start_time = time.time()
+        self.fps = 0
+        self.current_frame = None
+        self.last_frame_time = time.time()
         
     def compose(self):
         """Create app layout with proper containers for each UI section"""
@@ -842,79 +1003,84 @@ class ServoApp(App):
         with Container(id="header-container"):
             yield Header("Pixy2 Video Servo Control")
         
+        # Main container with grid layout for preview and status
+        with Container(id="main-container"):
+            with Container(id="preview-container"):
+                yield PreviewWidget(id="preview")
+            
+            with Container(id="status-container"):
+                yield StatusWidget(id="status")
+        
+        # Controls at the bottom
         with Container(id="controls-container"):
             yield ControlPanel(id="controls")
-        
-        with Container(id="preview-container"):
-            yield PreviewWidget(id="preview")
-        
-        with Container(id="status-container"):
-            yield StatusWidget(id="status")
     
     def on_mount(self):
-        """Called when the app is mounted"""
-        # Get the status widget
-        status_widget = self.query_one(StatusWidget)
+        """Event handler called when app is mounted."""
+        # Set up initial UI state
+        self.title = "Video Servo Interface"
+        self.sub_title = "Analog Computing Edition"
         
-        # Display initial status
-        status_widget.update_status([
-            "Starting Textual UI...",
-            "Press 'q' to quit"
-        ])
-        
-        # Initialize servo gauge positions
-        if self.components:
-            # Get initial servo positions from components
-            pan_position = self.components.get('target_pan', 500)
-            tilt_position = self.components.get('target_tilt', 500)
-        else:
-            # Default positions for test mode
-            pan_position = 500
-            tilt_position = 500
-            
-        # Update gauge values
-        status_widget.update_servo_position('pan', pan_position)
-        status_widget.update_servo_position('tilt', tilt_position)
-        
-        # Initialize control panel button states
-        control_panel = self.query_one(ControlPanel)
-        # Set initial states based on app state
-        control_panel.toggle_button_state("record", self.recording)
-        control_panel.toggle_button_state("preview-mode", self.preview_mode != "off")
-        
-        # Get graticule state from preview widget if available
-        preview_widget = self.query_one(PreviewWidget)
-        if hasattr(preview_widget, "show_graticule"):
-            control_panel.toggle_button_state("graticule", preview_widget.show_graticule)
-        
-        # Initialize components if available
-        if self.components:
+        try:
+            # Initialize components first
             self.initialize_components()
-        else:
-            # Create test pattern if no components
-            self.create_test_pattern("A")  # Pattern A for no components
+            
+            # Configure preview widget with current settings
+            preview_widget = self.query_one(PreviewWidget)
+            if preview_widget:
+                preview_widget.set_preview_mode("terminal")
+                # Create initial test pattern if no components
+                if not self.components:
+                    self.create_test_pattern("A")
+            
+            # Set up status widget with initial data
+            status_widget = self.query_one(StatusWidget)
+            if status_widget:
+                status_widget.update_status([
+                    "System Status: Ready",
+                    f"Record Mode: {'Active' if self.recording else 'Standby'}",
+                    "Servo Position: Center",
+                    "Preview Mode: Terminal"
+                ])
+                
+                # Initialize servo position gauges to center
+                status_widget.update_servo_position("pan", 90)
+                status_widget.update_servo_position("tilt", 90)
+            
+            # Start the capture loop only if we have components
+            if self.components:
+                self.start_capture_loop()
+            
+            # Set up a periodic timer to sync UI state with app state
+            self.set_interval(1.0, self.sync_ui_state)
+            
+        except Exception as e:
+            logging.error(f"Error in on_mount: {e}")
+            logging.error(traceback.format_exc())
+            # Create error test pattern
+            if preview_widget:
+                self.create_test_pattern("E")  # E for Error
     
     def initialize_components(self):
         """Initialize components for servo control."""
-        # Update status to show initialization
-        self.query_one(StatusWidget).update_status(["Initializing components..."])
-        
-        # Log component information for debugging
-        import logging
-        logging.info(f"Components available: {list(self.components.keys())}")
-        
-        if 'frame_buffer' in self.components:
-            logging.info("Frame buffer found in components")
-        else:
-            logging.warning("No frame buffer in components!")
-        
-        if 'pan_controller' in self.components and 'tilt_controller' in self.components:
-            logging.info("Servo controllers found in components")
-        else:
-            logging.warning("Servo controllers missing from components!")
-        
-        # Start a background worker to handle servo updates
-        self.start_capture_loop()
+        try:
+            # Log component information for debugging
+            logging.info(f"Components available: {list(self.components.keys())}")
+            
+            if 'frame_buffer' in self.components:
+                logging.info("Frame buffer found in components")
+            else:
+                logging.warning("No frame buffer in components!")
+            
+            if 'pan_controller' in self.components and 'tilt_controller' in self.components:
+                logging.info("Servo controllers found in components")
+            else:
+                logging.warning("Servo controllers missing from components!")
+                
+        except Exception as e:
+            logging.error(f"Error initializing components: {e}")
+            logging.error(traceback.format_exc())
+            raise
     
     def create_test_pattern(self, pattern_type="A"):
         """Create a test pattern for preview.
@@ -1059,6 +1225,10 @@ class ServoApp(App):
         import numpy as np
         import logging
         
+        # Flag to track UI readiness
+        ui_ready = False
+        last_ui_check = 0
+        
         try:
             # Skip if components aren't available
             if not self.components:
@@ -1139,16 +1309,46 @@ class ServoApp(App):
                         import traceback
                         logging.error(traceback.format_exc())
                         has_pixy = False
-                        self.create_test_pattern("C")  # Pattern C for initialization error
+                        frame = self.create_test_pattern("C")  # Pattern C for initialization error
                         
                 except ImportError:
                     has_pixy = False
                     logging.warning("Pixy module not available, using test pattern instead")
-                    self.create_test_pattern("B")  # Pattern B for import error
+                    frame = self.create_test_pattern("B")  # Pattern B for import error
+                
+                # Allow time for UI to be fully mounted before starting main loop
+                time.sleep(1.0)
                 
                 # Main capture loop
                 while self.running:
                     try:
+                        # Check if UI is ready (do this check once per second)
+                        current_time = time.time()
+                        if not ui_ready and (current_time - last_ui_check > 1.0):
+                            last_ui_check = current_time
+                            # Use call_from_thread to safely check UI readiness
+                            def check_ui_ready():
+                                nonlocal ui_ready
+                                try:
+                                    # Try to query widgets to see if they're mounted
+                                    try:
+                                        preview = self.query_one(PreviewWidget)
+                                        status = self.query_one(StatusWidget)
+                                        ui_ready = True
+                                        logging.info("UI is now ready for updates")
+                                    except Exception:
+                                        logging.debug("UI widgets not yet mounted")
+                                        ui_ready = False
+                                except Exception as e:
+                                    logging.debug(f"UI not yet ready: {e}")
+                                    ui_ready = False
+                            
+                            try:
+                                # Safely check UI readiness from the main thread
+                                self.call_from_thread(check_ui_ready)
+                            except Exception as e:
+                                logging.debug(f"Error checking UI readiness: {e}")
+                        
                         if has_pixy:
                             # Capture a raw frame
                             with suppress_pixy_output():
@@ -1188,7 +1388,7 @@ class ServoApp(App):
                                             logging.error(f"Failed to restore video mode: {e}")
                                 
                                 # Create a test pattern on error
-                                if frame is None:
+                                if 'frame' not in locals() or frame is None:
                                     frame = self.create_test_pattern("E")  # Pattern E for frame capture error
                             else:
                                 # Reset error count on success
@@ -1280,19 +1480,48 @@ class ServoApp(App):
                                     f"Recording: {'Yes' if self.recording else 'No'}"
                                 ]
                                 
-                                # Update the UI with the frame and status - use call_from_thread for thread safety
-                                try:
-                                    self.call_from_thread(
-                                        self.query_one(PreviewWidget).update_frame,
-                                        frame
-                                    )
-                                    
-                                    self.call_from_thread(
-                                        self.query_one(StatusWidget).update_status,
-                                        status_lines
-                                    )
-                                except Exception as ui_error:
-                                    logging.error(f"Error updating UI: {ui_error}")
+                                # Only update UI if it's ready
+                                if ui_ready:
+                                    # Update the UI with the frame and status - use call_from_thread for thread safety
+                                    try:
+                                        # Safely update preview widget with frame
+                                        def update_preview(frame=frame):
+                                            nonlocal ui_ready
+                                            try:
+                                                try:
+                                                    preview = self.query_one(PreviewWidget)
+                                                    preview.update_frame(frame)
+                                                except Exception as e:
+                                                    logging.debug(f"PreviewWidget not found or error: {e}")
+                                                    # UI might have been unmounted, mark as not ready
+                                                    ui_ready = False
+                                            except Exception as e:
+                                                logging.debug(f"Error updating preview: {e}")
+                                                # UI might have been unmounted, mark as not ready
+                                                ui_ready = False
+                                        
+                                        # Safely update status widget
+                                        def update_status(status_lines=status_lines):
+                                            nonlocal ui_ready
+                                            try:
+                                                try:
+                                                    status = self.query_one(StatusWidget)
+                                                    status.update_status(status_lines)
+                                                except Exception as e:
+                                                    logging.debug(f"StatusWidget not found or error: {e}")
+                                                    # UI might have been unmounted, mark as not ready
+                                                    ui_ready = False
+                                            except Exception as e:
+                                                logging.debug(f"Error updating status: {e}")
+                                                # UI might have been unmounted, mark as not ready
+                                                ui_ready = False
+                                        
+                                        # Call both updates from the main thread
+                                        self.call_from_thread(update_preview)
+                                        self.call_from_thread(update_status)
+                                    except Exception as ui_error:
+                                        logging.error(f"Error updating UI: {ui_error}")
+                                        ui_ready = False  # Mark UI as not ready if we encounter errors
                                 
                                 # Handle recording if active
                                 if self.recording and hasattr(self, 'out') and self.out:
@@ -1300,32 +1529,22 @@ class ServoApp(App):
                                         self.out.write(frame)
                                     except Exception as rec_error:
                                         logging.error(f"Error writing to video: {rec_error}")
-                                
-                                # Update timing variables
-                                last_update = time.time()
-                        else:
-                            # No Pixy module, just update with test pattern periodically
-                            time.sleep(0.1)
-                            
+                        
+                        # Small delay to prevent excessive CPU usage
+                        time.sleep(0.01)
+                    
                     except Exception as e:
-                        logging.error(f"Error in capture loop iteration: {e}")
-                        import traceback
+                        logging.error(f"Error in capture loop: {e}")
                         logging.error(traceback.format_exc())
-                        time.sleep(0.1)  # Short delay before retry
+                        time.sleep(0.5)  # Pause briefly on error
             else:
-                # No frame buffer, use test pattern instead
-                self.create_test_pattern("D")  # Pattern D for no frame buffer
-                
+                # No frame buffer available
+                logging.warning("No frame buffer available, can't run capture loop")
+                self.create_test_pattern("D")  # Create test pattern for missing frame buffer
+        
         except Exception as e:
-            # Update status with error
             logging.error(f"Fatal error in capture loop: {e}")
-            import traceback
             logging.error(traceback.format_exc())
-            
-            self.call_from_thread(
-                self.query_one(StatusWidget).update_status,
-                [f"ERROR: Capture loop failed: {str(e)}"]
-            )
     
     def on_key(self, event: events.Key) -> None:
         """Handle raw key events for servo control and highlighting active keys."""
@@ -1517,52 +1736,68 @@ class ServoApp(App):
             self.query_one(StatusWidget).update_status(["Center (Test Mode)"])
     
     def action_toggle_recording(self):
-        """Toggle recording on/off."""
+        """Toggle recording state."""
         self.recording = not self.recording
+        self.log.info(f"Recording {'started' if self.recording else 'stopped'}")
         
-        # Get the control panel and update the button state
-        control_panel = self.query_one(ControlPanel)
-        control_panel.toggle_button_state("record", self.recording)
-        
-        if self.recording:
-            self.query_one(StatusWidget).update_status(["Recording started"])
-            # Actual recording logic would go here
-        else:
-            self.query_one(StatusWidget).update_status(["Recording stopped"])
+        # Update UI to reflect recording state
+        try:
+            # Update status widget
+            status_widget = self.query_one(StatusWidget)
+            if status_widget:
+                status_widget.update_status([
+                    "System Status: Ready",
+                    f"Record Mode: {'Active' if self.recording else 'Standby'}",
+                    "Servo Position: Custom",
+                    f"Preview Mode: {self.query_one(PreviewWidget).preview_mode.capitalize()}"
+                ])
+            
+            # Explicitly update control panel button state
+            control_panel = self.query_one(ControlPanel)
+            if control_panel:
+                control_panel.toggle_button_state("record", self.recording)
+        except Exception as e:
+            self.log.error(f"Error updating UI for recording state: {e}")
     
     def action_toggle_preview(self):
-        """Toggle preview mode."""
-        # Cycle through modes: normal -> terminal -> off -> normal
-        modes = ["normal", "terminal", "off"]
-        current_idx = modes.index(self.preview_mode) if self.preview_mode in modes else 0
-        next_idx = (current_idx + 1) % len(modes)
-        self.preview_mode = modes[next_idx]
+        """Toggle preview mode between terminal and normal."""
+        preview_widget = self.query_one(PreviewWidget)
+        new_mode = "normal" if preview_widget.preview_mode == "terminal" else "terminal"
+        preview_widget.set_preview_mode(new_mode)
+        self.log.info(f"Preview mode set to: {new_mode}")
         
-        # Update preview widget
-        self.query_one(PreviewWidget).set_preview_mode(self.preview_mode)
-        
-        # Update control panel button state (active if not "off")
-        control_panel = self.query_one(ControlPanel)
-        control_panel.toggle_button_state("preview-mode", self.preview_mode != "off")
-        
-        # Update status
-        self.query_one(StatusWidget).update_status([f"Preview mode: {self.preview_mode}"])
+        # Update UI to reflect preview mode
+        try:
+            # Update status widget
+            status_widget = self.query_one(StatusWidget)
+            if status_widget:
+                status_widget.update_status([
+                    "System Status: Ready",
+                    f"Record Mode: {'Active' if self.recording else 'Standby'}",
+                    "Servo Position: Custom",
+                    f"Preview Mode: {new_mode.capitalize()}"
+                ])
+            
+            # Explicitly update control panel button state
+            control_panel = self.query_one(ControlPanel)
+            if control_panel:
+                control_panel.toggle_button_state("preview-mode", new_mode == "normal")
+        except Exception as e:
+            self.log.error(f"Error updating UI for preview mode: {e}")
     
     def action_toggle_graticule(self):
-        """Toggle the graticule overlay on the preview."""
-        # Get the preview widget
+        """Toggle graticule overlay in preview."""
         preview_widget = self.query_one(PreviewWidget)
-        
-        # Toggle the graticule
-        graticule_enabled = preview_widget.toggle_graticule()
+        preview_widget.toggle_graticule()
+        self.log.info(f"Graticule {'enabled' if preview_widget.show_graticule else 'disabled'}")
         
         # Update control panel button state
-        control_panel = self.query_one(ControlPanel)
-        control_panel.toggle_button_state("graticule", graticule_enabled)
-        
-        # Update status
-        status = "enabled" if graticule_enabled else "disabled"
-        self.query_one(StatusWidget).update_status([f"Graticule overlay: {status}"])
+        try:
+            control_panel = self.query_one(ControlPanel)
+            if control_panel:
+                control_panel.toggle_button_state("graticule", preview_widget.show_graticule)
+        except Exception as e:
+            self.log.error(f"Error updating UI for graticule state: {e}")
     
     def action_quit(self):
         """Quit the application."""
@@ -1621,7 +1856,7 @@ class ServoApp(App):
             return None
 
     def update_ui_safely(self):
-        """Update UI with camera feed or fallback to safe mode"""
+        """Update UI with camera feed or fallback to safe mode in a thread-safe manner"""
         # Check if camera is healthy
         if not self.check_camera_health():
             # Switch to fallback mode if camera is unhealthy
@@ -1633,10 +1868,27 @@ class ServoApp(App):
         
         # Update UI based on frame availability
         if frame is not None:
-            # Update UI with frame
-            self.update_ui_with_frame(frame)
-            # Reset error counter if successful
-            self.consecutive_errors = 0
+            # Update UI with frame safely using call_from_thread
+            def update_ui_with_frame(frame=frame):
+                try:
+                    # Try to get the preview widget with try-except
+                    try:
+                        preview_widget = self.query_one(PreviewWidget)
+                        preview_widget.update_frame(frame)
+                        # Reset error counter if successful
+                        self.consecutive_errors = 0
+                    except Exception:
+                        logging.debug("PreviewWidget not found, skipping update")
+                except Exception as e:
+                    logging.error(f"Error updating UI with frame: {e}")
+                    self.consecutive_errors += 1
+            
+            # Call update from main thread
+            try:
+                self.call_from_thread(update_ui_with_frame)
+            except Exception as e:
+                logging.error(f"Error in call_from_thread: {e}")
+                self.consecutive_errors += 1
         else:
             # Count consecutive errors
             self.consecutive_errors += 1
@@ -1663,6 +1915,48 @@ class ServoApp(App):
         except Exception as e:
             logging.error(f"Error during camera shutdown: {str(e)}")
             logging.error(traceback.format_exc())
+
+    def sync_ui_state(self) -> None:
+        """
+        Synchronize UI state with application state.
+        Called periodically to ensure UI reflects current app state.
+        """
+        try:
+            # Update status widget LED states
+            try:
+                status_widget = self.query_one(StatusWidget)
+                if status_widget:
+                    # Update reactive properties which will trigger LED updates via watchers
+                    status_widget.recording_active = self.recording
+                    status_widget.camera_active = hasattr(self, 'camera') and self.camera is not None
+                    status_widget.servo_active = hasattr(self, 'servo') and self.servo is not None
+                    
+                    # Update servo positions if available
+                    if hasattr(self, 'pan_position'):
+                        status_widget.update_servo_position('pan', self.pan_position)
+                    if hasattr(self, 'tilt_position'):
+                        status_widget.update_servo_position('tilt', self.tilt_position)
+                        
+                    # Update performance metrics
+                    if hasattr(self, 'fps'):
+                        status_widget.fps = self.fps
+                    status_widget.memory_usage = psutil.Process().memory_info().rss / (1024 * 1024)  # MB
+            except Exception as status_error:
+                self.log.error(f"Error updating status widget: {status_error}")
+            
+            # Update control panel button states if available
+            try:
+                control_panel = self.query_one(ControlPanel)
+                if control_panel:
+                    control_panel.update_button_states_from_app_state()
+            except Exception as control_error:
+                self.log.error(f"Error updating control panel: {control_error}")
+                
+            # Log that sync was performed (debug level)
+            self.log.debug("UI state synchronized with app state")
+            
+        except Exception as e:
+            self.log.error(f"Error synchronizing UI state: {e}")
 
 class TextualTerminalHandler:
     """Textual-based terminal handler for the video servo interface."""
