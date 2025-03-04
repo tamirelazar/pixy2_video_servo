@@ -2780,6 +2780,16 @@ def main():
             print("Error: Failed to set initial servo positions:", str(e))
             sys.exit(1)
 
+        # Initialize face tracker and add to components
+        try:
+            from face_tracker import FaceTracker
+            face_tracker = FaceTracker(CONFIG)
+            components['face_tracker'] = face_tracker
+            logging.info("Face tracker initialized and added to components dictionary")
+        except Exception as e:
+            logging.error(f"Failed to initialize face tracker: {str(e)}", exc_info=True)
+            face_tracker = None
+        
         # Create the appropriate terminal handler based on configuration
         use_rich = CONFIG.get('terminal', {}).get('use_rich_ui', False)
         use_textual = CONFIG.get('terminal', {}).get('use_textual_ui', False)
@@ -2922,8 +2932,16 @@ def main():
             audio_sync_thread.daemon = True
             audio_sync_thread.start()
         
-        # Initialize face tracker
-        terminal.init_face_tracker(CONFIG)
+        # Initialize face tracker if needed
+        if not 'face_tracker' in components or components['face_tracker'] is None:
+            # Only initialize if not already done
+            terminal.init_face_tracker(CONFIG)
+        else:
+            # Use the pre-initialized face tracker from the components
+            terminal.face_tracker = components['face_tracker']
+            # Set the servo interface for the face tracker
+            terminal.face_tracker.servo_interface = terminal
+            logging.info("Using pre-initialized face tracker from components")
         
         # Run servo test if requested
         if ARGS.test_servos_from_face_tracker and terminal.face_tracker:

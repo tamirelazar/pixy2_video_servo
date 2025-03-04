@@ -692,6 +692,7 @@ class ServoApp(App):
         ("r", "toggle_recording", "Record"),
         ("p", "toggle_preview", "Preview"),
         ("g", "toggle_graticule", "Toggle Graticule"),
+        ("f", "toggle_face_tracking", "Face Tracking"),
     ]
     
     def __init__(self, components=None):
@@ -2255,3 +2256,35 @@ class TextualTerminalHandler:
             import traceback
             logging.error(f"Error in debug_widgets: {e}")
             logging.error(traceback.format_exc())
+
+    def action_toggle_face_tracking(self):
+        """Toggle face tracking on and off."""
+        if not self.handler or not hasattr(self.handler, "face_tracker") or not self.handler.face_tracker:
+            self.log.error("Face tracker not available")
+            return
+        
+        # Toggle tracking active flag
+        if hasattr(self.handler, "tracking_active"):
+            self.handler.tracking_active = not self.handler.tracking_active
+            
+            # Update face tracker enabled state
+            self.handler.face_tracker.tracking_enabled = self.handler.tracking_active
+            
+            # Toggle manual servo control flag
+            if hasattr(self.handler, "disable_main_servo_control"):
+                self.handler.disable_main_servo_control = self.handler.tracking_active
+            
+            # Log the action
+            self.log.info(f"Face tracking {'enabled' if self.handler.tracking_active else 'disabled'}")
+            
+            # Show a status message
+            tracking_status = "enabled" if self.handler.tracking_active else "disabled"
+            self.handler.show_message(f"Face tracking {tracking_status}")
+            
+            # Update control panel button state if available
+            try:
+                control_panel = self.query_one(ControlPanel)
+                if control_panel:
+                    control_panel.toggle_button_state("face_tracking", self.handler.tracking_active)
+            except Exception as e:
+                self.log.error(f"Error updating UI for face tracking state: {e}")

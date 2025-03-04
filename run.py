@@ -24,7 +24,7 @@ def reset_usb_device(vendor_id, product_id):
 
 def launch_pixy2_interface():
     process = subprocess.Popen(
-        ["python", "src/video_servo_interface.py"]
+        ["python", "src/video_servo_interface.py", "--ui", "textual"]
     )
     try:
         process.wait()
