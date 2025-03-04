@@ -103,9 +103,10 @@ class FaceTracker:
         self.logger.debug(f"Normalized errors - X: {x_error:.2f}, Y: {y_error:.2f}")  # More detailed error logging
         return -x_error, -y_error  # Invert errors for correct servo direction 
 
-    def update_tracking(self, error_x: float, error_y: float) -> None:
+    def update_tracking(self, error_x: float, error_y: float) -> Tuple[float, float]:
         """
         Update servo positions based on tracking errors.
+        Returns the pan and tilt adjustment values.
         
         Args:
             error_x: The horizontal error from the center (positive = right, negative = left)
@@ -113,38 +114,37 @@ class FaceTracker:
         """
         if not self.tracking_enabled:
             self.logger.debug("Tracking is disabled, ignoring update request")
-            return
+            return 0.0, 0.0
             
         try:
-            # Normalize errors to the range [-1, 1]
+            # Calculate normalized error (-1 to 1)
             frame_half_width = self.frame_width / 2
             frame_half_height = self.frame_height / 2
             
             norm_error_x = max(min(error_x / frame_half_width, 1.0), -1.0) 
             norm_error_y = max(min(error_y / frame_half_height, 1.0), -1.0)
             
+            # Skip if error is very small (prevents unnecessary micro-adjustments)
+            if abs(norm_error_x) < 0.01 and abs(norm_error_y) < 0.01:
+                self.logger.debug(f"Error too small, skipping adjustment. Error: ({error_x}, {error_y})")
+                return 0.0, 0.0
+            
             # Apply tracking gain and invert for correct servo direction
-            pan_adjustment = -norm_error_x * self.tracking_gain * self.max_pan_angle
-            tilt_adjustment = -norm_error_y * self.tracking_gain * self.max_tilt_angle
+            tracking_gain = 0.8  # Higher for more responsive movement
+            # Note: We invert the error for correct servo movement direction
+            # For pan: positive error (brightness to the right) should decrease pan value (move camera right)
+            # For tilt: positive error (brightness below center) should increase tilt value (move camera down)
+            pan_adjustment = -norm_error_x * tracking_gain * 100  # Scale to reasonable range
+            tilt_adjustment = norm_error_y * tracking_gain * 100  # Scale to reasonable range
             
             # Log the servo adjustments
-            self.logger.debug(f"Face tracking adjustments - Pan: {pan_adjustment:.2f}°, Tilt: {tilt_adjustment:.2f}°")
-            
-            # Apply the adjustments to servo positions
-            # Note: This assumes a higher-level function will handle the actual servo control
-            # based on these calculated adjustments
-            
-            # Here we just calculate the values; actual servo control is done by the caller
-            # The servo controllers should be updated with these calculated adjustments
-            
-            # If implemented in a child class or somewhere else in the code:
-            # self.set_servo_positions(pan_adjustment, tilt_adjustment)
+            self.logger.debug(f"Face tracking adjustments - Pan: {pan_adjustment:.2f}, Tilt: {tilt_adjustment:.2f}")
             
             return pan_adjustment, tilt_adjustment
             
         except Exception as e:
             self.logger.error(f"Error updating tracking: {str(e)}", exc_info=True)
-            return 0.0, 0.0  # Return no adjustment in case of error 
+            return 0.0, 0.0  # Return no adjustment in case of error
 
     def test_servo_movement(self):
         """Test function to verify servo control is working"""
@@ -375,8 +375,11 @@ class FaceTracker:
             
             # Create a directory for debug frames
             debug_dir = "debug_frames"
+            visual_dir = "visual_tracking"
             if not os.path.exists(debug_dir):
                 os.makedirs(debug_dir)
+            if not os.path.exists(visual_dir):
+                os.makedirs(visual_dir)
             
             # Save initial frame
             cv2.imwrite(f"{debug_dir}/initial_frame.jpg", terminal.current_frame)
@@ -404,6 +407,14 @@ class FaceTracker:
             pixy.set_servos(int(center_pos), int(center_pos))
             print("Servo test complete. Starting tracking...")
             time.sleep(1)  # Give camera time to update
+            
+            # Create tracking history for visualization
+            tracking_history = []
+            max_history_points = 30  # Number of previous positions to show in tracking history
+            
+            # Initialize placeholders for composite images - actual dimensions will be set from first frame
+            composite_image = None
+            brightness_map = None
             
             while time.time() < end_time:
                 # Get the current frame
@@ -483,28 +494,124 @@ class FaceTracker:
                     time.sleep(0.1)
                     continue
                 
-                # Save debug frames periodically
-                if saved_frames < 10 and frame_count % 5 == 0:
-                    # Draw the tracking point
-                    cv2.circle(display_frame, brightest_point, 15, (0, 0, 255), 2)
-                    
-                    # Draw a line from center to brightest point
-                    cv2.line(display_frame, (frame_center_x, frame_center_y), 
-                            brightest_point, (255, 0, 0), 2)
-                    
-                    # Add text information
-                    cv2.putText(display_frame, f"Brightest: {brightest_point}", 
-                              (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
-                    cv2.putText(display_frame, f"Pan: {int(current_pan)}, Tilt: {int(current_tilt)}", 
-                              (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
-                    
-                    # Save the debug frame
-                    cv2.imwrite(f"{debug_dir}/tracking_frame_{saved_frames}.jpg", display_frame)
-                    saved_frames += 1
+                # Add point to tracking history
+                tracking_history.append(brightest_point)
+                # Keep history to a manageable size
+                if len(tracking_history) > max_history_points:
+                    tracking_history = tracking_history[-max_history_points:]
                 
-                # Calculate center of frame
-                frame_center_x = frame.shape[1] // 2
-                frame_center_y = frame.shape[0] // 2
+                # Create a brightness visualization frame
+                # First, convert frame to grayscale if it's not already
+                if len(frame.shape) == 3:
+                    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                else:
+                    gray = frame
+                
+                # Initialize brightness map if needed (using actual frame dimensions)
+                if brightness_map is None:
+                    brightness_map = np.zeros(gray.shape, dtype=np.uint8)
+                    print(f"Initialized brightness map with dimensions: {brightness_map.shape}")
+                
+                # Enhance brightness for visibility
+                _, bright_viz = cv2.threshold(gray, 150, 255, cv2.THRESH_BINARY)
+                bright_viz_color = cv2.cvtColor(bright_viz, cv2.COLOR_GRAY2BGR)
+                
+                # Update brightness map with a moving average
+                brightness_map = (brightness_map * 0.7).astype(np.uint8)
+                # Add new bright areas to the map
+                # Fix: Ensure both arrays have the same type and shape before adding
+                bright_contribution = (bright_viz * 0.3).astype(np.uint8)
+                # Make sure shapes match
+                if brightness_map.shape != bright_contribution.shape:
+                    # Resize if needed
+                    bright_contribution = cv2.resize(bright_contribution, 
+                                                    (brightness_map.shape[1], brightness_map.shape[0]))
+                
+                brightness_map = cv2.add(brightness_map, bright_contribution)
+                brightness_map_color = cv2.applyColorMap(brightness_map, cv2.COLORMAP_JET)
+                
+                # Save frames more frequently for better visualization (every frame for first 50, then every 5th)
+                should_save = (frame_count <= 50) or (frame_count % 5 == 0)
+                
+                # Create a visual tracking frame with tracking history
+                visual_frame = display_frame.copy()
+                
+                # Draw tracking path (history points with fading intensity)
+                for i, point in enumerate(tracking_history):
+                    # Calculate color intensity based on age (newer = brighter)
+                    intensity = int(255 * (i + 1) / len(tracking_history))
+                    color = (0, intensity, 255)  # Green with intensity based on age
+                    size = 2 + (i * 8 // len(tracking_history))  # Size also increases with age
+                    cv2.circle(visual_frame, point, size, color, -1)
+                
+                # Draw the current brightest point
+                cv2.circle(visual_frame, brightest_point, 15, (0, 0, 255), 2)
+                cv2.circle(visual_frame, brightest_point, 4, (0, 0, 255), -1)
+                
+                # Draw a line from center to brightest point
+                cv2.line(visual_frame, (frame_center_x, frame_center_y), 
+                        brightest_point, (255, 0, 0), 2)
+                
+                # Draw servo position indicator
+                # Create a small visualization of servo positions
+                servo_viz_size = 100
+                servo_viz = np.zeros((servo_viz_size, servo_viz_size, 3), dtype=np.uint8)
+                
+                # Calculate normalized servo positions - correct the mapping to match actual servo direction
+                # For pan: 0 = left edge, 1000 = right edge of visualization
+                # For tilt: 0 = top edge, 1000 = bottom edge of visualization
+                norm_pan = current_pan / 1000.0  # 0.0 to 1.0 (left to right)
+                norm_tilt = current_tilt / 1000.0  # 0.0 to 1.0 (top to bottom)
+                
+                # Convert to pixel coordinates
+                servo_x = int(norm_pan * (servo_viz_size - 20)) + 10
+                servo_y = int(norm_tilt * (servo_viz_size - 20)) + 10
+                
+                # Draw the servo position grid
+                cv2.rectangle(servo_viz, (5, 5), (servo_viz_size-5, servo_viz_size-5), (50, 50, 50), 1)
+                cv2.line(servo_viz, (servo_viz_size//2, 5), (servo_viz_size//2, servo_viz_size-5), (70, 70, 70), 1)
+                cv2.line(servo_viz, (5, servo_viz_size//2), (servo_viz_size-5, servo_viz_size//2), (70, 70, 70), 1)
+                
+                # Draw the current servo position
+                cv2.circle(servo_viz, (servo_x, servo_y), 8, (0, 255, 255), -1)  # Yellow dot
+                cv2.circle(servo_viz, (servo_x, servo_y), 8, (0, 0, 0), 1)
+                
+                # Add labels for clarity
+                cv2.putText(servo_viz, "L", (5, servo_viz_size//2 - 5), 
+                          cv2.FONT_HERSHEY_SIMPLEX, 0.4, (150, 150, 150), 1)
+                cv2.putText(servo_viz, "R", (servo_viz_size - 15, servo_viz_size//2 - 5), 
+                          cv2.FONT_HERSHEY_SIMPLEX, 0.4, (150, 150, 150), 1)
+                cv2.putText(servo_viz, "U", (servo_viz_size//2 - 5, 15), 
+                          cv2.FONT_HERSHEY_SIMPLEX, 0.4, (150, 150, 150), 1)
+                cv2.putText(servo_viz, "D", (servo_viz_size//2 - 5, servo_viz_size - 10), 
+                          cv2.FONT_HERSHEY_SIMPLEX, 0.4, (150, 150, 150), 1)
+                
+                # Add servo position to corner of the main display
+                if visual_frame.shape[0] >= servo_viz_size and visual_frame.shape[1] >= servo_viz_size:
+                    visual_frame[visual_frame.shape[0]-servo_viz_size:, 0:servo_viz_size] = servo_viz
+                
+                # Add text information
+                cv2.putText(visual_frame, f"Brightest: {brightest_point}", 
+                          (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+                cv2.putText(visual_frame, f"Pan: {int(current_pan)}, Tilt: {int(current_tilt)}", 
+                          (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+                cv2.putText(visual_frame, f"Frame: {frame_count}", 
+                          (10, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+                
+                # Create a blend of the visual frame and brightness visualization
+                alpha = 0.7
+                # Ensure brightness_map_color has the same dimensions as visual_frame before blending
+                if brightness_map_color.shape != visual_frame.shape:
+                    brightness_map_color = cv2.resize(brightness_map_color, 
+                                                    (visual_frame.shape[1], visual_frame.shape[0]))
+                
+                blended_viz = cv2.addWeighted(visual_frame, alpha, brightness_map_color, 1-alpha, 0)
+                
+                # Save the visual tracking frame if needed
+                if should_save:
+                    cv2.imwrite(f"{visual_dir}/track_{frame_count:04d}.jpg", visual_frame)
+                    cv2.imwrite(f"{visual_dir}/bright_{frame_count:04d}.jpg", bright_viz_color)
+                    cv2.imwrite(f"{visual_dir}/blend_{frame_count:04d}.jpg", blended_viz)
                 
                 # Calculate error from center
                 error_x = brightest_point[0] - frame_center_x
@@ -523,8 +630,11 @@ class FaceTracker:
                 
                 # Apply tracking gain and invert for correct servo direction
                 tracking_gain = 0.8  # Higher for more responsive movement
+                # Note: We invert the error for correct servo movement direction
+                # For pan: positive error (brightness to the right) should decrease pan value (move camera right)
+                # For tilt: positive error (brightness below center) should increase tilt value (move camera down)
                 pan_adjustment = -norm_error_x * tracking_gain * 100  # Scale to reasonable range
-                tilt_adjustment = -norm_error_y * tracking_gain * 100  # Scale to reasonable range
+                tilt_adjustment = norm_error_y * tracking_gain * 100  # Scale to reasonable range
                 
                 # Add smoothing to prevent jerky movements
                 smoothing_factor = 0.5  # Lower for more responsive movements
@@ -536,8 +646,11 @@ class FaceTracker:
                 current_tilt = (smoothing_factor * current_tilt) + ((1-smoothing_factor) * new_tilt)
                 
                 # Ensure values are within valid range
-                current_pan = max(500, min(current_pan, 1000))
-                current_tilt = max(500, min(current_tilt, 1000))
+                # Allow full range of motion in all directions
+                # For pan: 0-500 is left of center, 500-1000 is right of center
+                # For tilt: 0-500 is above center, 500-1000 is below center
+                current_pan = max(0, min(current_pan, 1000))
+                current_tilt = max(0, min(current_tilt, 1000))
                 
                 # Set servo positions
                 pixy.set_servos(int(current_pan), int(current_tilt))
@@ -557,13 +670,56 @@ class FaceTracker:
             print("Test complete. Returning to center position.")
             pixy.set_servos(int(center_pos), int(center_pos))
             
+            # Create a video from the collected images if ffmpeg is available
+            try:
+                import subprocess
+                # Try to create a video from the saved frames
+                video_file = f"{visual_dir}/brightness_tracking.mp4"
+                ffmpeg_cmd = [
+                    "ffmpeg", "-framerate", "20", "-pattern_type", "glob", 
+                    "-i", f"{visual_dir}/track_*.jpg", "-c:v", "libx264", 
+                    "-pix_fmt", "yuv420p", video_file
+                ]
+                
+                print("Creating tracking visualization video...")
+                subprocess.run(ffmpeg_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                
+                # Also create a video for the brightness visualization
+                bright_video = f"{visual_dir}/brightness_map.mp4"
+                ffmpeg_cmd = [
+                    "ffmpeg", "-framerate", "20", "-pattern_type", "glob", 
+                    "-i", f"{visual_dir}/bright_*.jpg", "-c:v", "libx264", 
+                    "-pix_fmt", "yuv420p", bright_video
+                ]
+                
+                subprocess.run(ffmpeg_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                
+                # Create a blended visualization video
+                blend_video = f"{visual_dir}/blended_visualization.mp4"
+                ffmpeg_cmd = [
+                    "ffmpeg", "-framerate", "20", "-pattern_type", "glob", 
+                    "-i", f"{visual_dir}/blend_*.jpg", "-c:v", "libx264", 
+                    "-pix_fmt", "yuv420p", blend_video
+                ]
+                
+                subprocess.run(ffmpeg_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                
+                print(f"Visualization videos created:")
+                print(f"1. Tracking path: {video_file}")
+                print(f"2. Brightness map: {bright_video}")
+                print(f"3. Blended visualization: {blend_video}")
+                
+            except Exception as e:
+                print(f"Could not create video from frames: {str(e)}")
+                print("Individual frames are still available in the visual_tracking directory")
+            
             # Save a final debug summary
             with open(f"{debug_dir}/brightness_tracking_summary.txt", "w") as f:
                 f.write(f"Brightness Tracking Test Summary\n")
                 f.write(f"-------------------------------\n")
                 f.write(f"Total frames received: {frame_count}\n")
                 f.write(f"Frames processed for servo control: {frame_processed_count}\n")
-                f.write(f"Debug frames saved: {saved_frames}\n")
+                f.write(f"Debug frames saved: {frame_count}\n")
                 f.write(f"Last brightest point: {brightest_point if 'brightest_point' in locals() else 'Unknown'}\n")
                 f.write(f"Final servo positions: Pan={int(current_pan)}, Tilt={int(current_tilt)}\n")
             
@@ -572,4 +728,216 @@ class FaceTracker:
             print(f"Error during CV servo control test: {str(e)}")
             import traceback
             traceback.print_exc()
+            return False
+
+    def run_face_tracking(self, terminal=None, duration=None):
+        """Run face tracking using direct servo control
+        
+        Args:
+            terminal: The terminal handler object with access to current_frame
+            duration: Optional duration in seconds to run tracking (None for indefinite)
+        """
+        try:
+            # Import pixy directly to control servos
+            import pixy
+            import time
+            from video_servo_interface import PIXY_RCS_CENTER_POSITION
+            
+            print("Starting face tracking mode...")
+            center_pos = PIXY_RCS_CENTER_POSITION
+            
+            # Check if we have access to the terminal
+            if terminal is None:
+                print("Error: Missing terminal parameter. Terminal object is required.")
+                return False
+                
+            # Wait for frames to become available (up to 5 seconds)
+            frame_available = False
+            timeout = time.time() + 5  # 5-second timeout
+            
+            print("Waiting for camera frames to become available...")
+            while time.time() < timeout:
+                # Check if the terminal has the current_frame attribute
+                if not hasattr(terminal, 'current_frame'):
+                    print("Warning: Terminal does not have current_frame attribute. Waiting...")
+                    time.sleep(0.5)
+                    continue
+                    
+                # Now check if a frame is available
+                if terminal.current_frame is not None:
+                    print("Frame available! Starting face tracking.")
+                    frame_available = True
+                    break
+                    
+                print("Waiting for frames...")
+                time.sleep(0.5)
+                
+            if not frame_available:
+                print("Error: No frames available after timeout. Check camera capture.")
+                return False
+            
+            # Start at center position
+            current_pan = center_pos
+            current_tilt = center_pos
+            pixy.set_servos(int(current_pan), int(current_tilt))
+            print(f"Initial servo positions set to center: pan={current_pan}, tilt={current_tilt}")
+            
+            # Create a directory for debug frames
+            debug_dir = "debug_frames"
+            if not os.path.exists(debug_dir):
+                os.makedirs(debug_dir)
+            
+            # Enable tracking
+            self.tracking_enabled = True
+            
+            # Set up tracking parameters
+            update_interval = 0.05  # seconds
+            smoothing_factor = 0.5  # Lower for more responsive movements
+            end_time = time.time() + duration if duration else float('inf')
+            
+            # For tracking statistics
+            frame_count = 0
+            frame_processed_count = 0
+            face_detected_count = 0
+            consecutive_failures = 0
+            
+            print(f"Running face tracking mode {'for ' + str(duration) + ' seconds' if duration else 'indefinitely'}...")
+            
+            while time.time() < end_time:
+                # Get the current frame
+                frame = None
+                try:
+                    # Make a copy to prevent threading issues
+                    if terminal.current_frame is not None:
+                        frame = terminal.current_frame.copy()
+                except Exception as e:
+                    print(f"Error copying frame: {str(e)}")
+                    time.sleep(0.1)
+                    continue
+                
+                if frame is None:
+                    print("Warning: No frame available, waiting...")
+                    time.sleep(0.1)
+                    consecutive_failures += 1
+                    continue
+                
+                frame_count += 1
+                
+                # Create a copy for visualization
+                display_frame = frame.copy()
+                
+                # Draw crosshair at center of frame for reference
+                h, w = frame.shape[:2]
+                frame_center_x = w // 2
+                frame_center_y = h // 2
+                cv2.line(display_frame, (frame_center_x - 20, frame_center_y), 
+                        (frame_center_x + 20, frame_center_y), (0, 255, 0), 2)
+                cv2.line(display_frame, (frame_center_x, frame_center_y - 20), 
+                        (frame_center_x, frame_center_y + 20), (0, 255, 0), 2)
+                
+                # Detect faces
+                faces = self.detect_faces(frame)
+                
+                if not faces:
+                    consecutive_failures += 1
+                    # If no face detected for a while, log it and continue
+                    if consecutive_failures % 10 == 0:
+                        print(f"No face detected for {consecutive_failures} consecutive frames")
+                        # Save debug frame occasionally
+                        cv2.imwrite(f"{debug_dir}/no_face_{consecutive_failures}.jpg", display_frame)
+                    
+                    time.sleep(update_interval)
+                    continue
+                
+                # Reset failure counter
+                consecutive_failures = 0
+                face_detected_count += 1
+                
+                # Get the center of the largest face
+                face_center = self.get_largest_face_center(faces)
+                
+                if face_center is None:
+                    print("Warning: Could not determine face center, continuing...")
+                    time.sleep(update_interval)
+                    continue
+                
+                # Draw the face on the debug frame
+                x, y, w, h = max(faces, key=lambda face: face[2] * face[3])
+                cv2.rectangle(display_frame, (x, y), (x+w, y+h), (0, 255, 0), 2)
+                cv2.circle(display_frame, face_center, 5, (0, 0, 255), -1)
+                
+                # Draw a line from center to face
+                cv2.line(display_frame, (frame_center_x, frame_center_y), 
+                        face_center, (255, 0, 0), 2)
+                
+                # Save debug frames periodically
+                if frame_count % 30 == 0:
+                    cv2.putText(display_frame, f"Face: {face_center}", 
+                              (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+                    cv2.putText(display_frame, f"Pan: {int(current_pan)}, Tilt: {int(current_tilt)}", 
+                              (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+                    
+                    cv2.imwrite(f"{debug_dir}/face_tracking_{frame_count}.jpg", display_frame)
+                
+                # Calculate error from center
+                error_x = face_center[0] - frame_center_x
+                error_y = face_center[1] - frame_center_y
+                
+                # Get pan/tilt adjustments using tracking algorithm
+                pan_adjustment, tilt_adjustment = self.update_tracking(error_x, error_y)
+                
+                # Only update if there's a significant adjustment
+                if abs(pan_adjustment) > 0.1 or abs(tilt_adjustment) > 0.1:
+                    # Calculate new positions with smoothing
+                    new_pan = center_pos + pan_adjustment
+                    new_tilt = center_pos + tilt_adjustment
+                    
+                    # Apply smoothing between current and new positions
+                    current_pan = (smoothing_factor * current_pan) + ((1-smoothing_factor) * new_pan)
+                    current_tilt = (smoothing_factor * current_tilt) + ((1-smoothing_factor) * new_tilt)
+                    
+                    # Ensure values are within valid range
+                    # Allow full range of motion in all directions
+                    # For pan: 0-500 is left of center, 500-1000 is right of center
+                    # For tilt: 0-500 is above center, 500-1000 is below center
+                    current_pan = max(0, min(current_pan, 1000))
+                    current_tilt = max(0, min(current_tilt, 1000))
+                    
+                    # Set servo positions
+                    pixy.set_servos(int(current_pan), int(current_tilt))
+                    frame_processed_count += 1
+                
+                # Debug output (less frequently to avoid console flooding)
+                if frame_count % 10 == 0:
+                    print(f"Processed frame {frame_count}: "
+                          f"Face at: ({face_center[0]}, {face_center[1]}), "
+                          f"Error: ({error_x}, {error_y}), " 
+                          f"Servos: ({int(current_pan)}, {int(current_tilt)})")
+                
+                # Wait before next update
+                time.sleep(update_interval)
+            
+            # Return to center position
+            print("Face tracking complete. Returning to center position.")
+            pixy.set_servos(int(center_pos), int(center_pos))
+            
+            # Save a final debug summary
+            with open(f"{debug_dir}/face_tracking_summary.txt", "w") as f:
+                f.write(f"Face Tracking Summary\n")
+                f.write(f"--------------------\n")
+                f.write(f"Total frames received: {frame_count}\n")
+                f.write(f"Frames with faces detected: {face_detected_count}\n")
+                f.write(f"Frames processed for servo control: {frame_processed_count}\n")
+                f.write(f"Final servo positions: Pan={int(current_pan)}, Tilt={int(current_tilt)}\n")
+            
+            # Disable tracking
+            self.tracking_enabled = False
+            return True
+            
+        except Exception as e:
+            print(f"Error during face tracking: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            # Make sure tracking is disabled
+            self.tracking_enabled = False
             return False 

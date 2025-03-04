@@ -2924,78 +2924,61 @@ def main():
         def face_tracking_worker(stop_event):
             """Worker thread for face tracking"""
             logging.info("**** FACE TRACKING THREAD STARTED ****")
-            frame_count = 0
-            last_update = time.time()
             logger = logging.getLogger(__name__)
             
-            while True:
-                try:
+            # Simple tracker to avoid spamming restart messages
+            last_tracking_state = False
+            tracking_attempts = 0
+            
+            try:
+                while True:
                     if stop_event.is_set():
                         logging.info("**** FACE TRACKING THREAD STOPPING ****")
                         break
                         
-                    if not terminal.tracking_active:
-                        time.sleep(0.1)  # Don't busy-wait when tracking is not active
-                        continue
-                        
-                    frame_count += 1
-                    if frame_count % 10 == 0:  # Log every 10 frames to avoid flooding
-                        logging.info(f"Face tracking thread processed {frame_count} frames")
+                    current_tracking_state = terminal.tracking_active
                     
-                    # Get the current frame
-                    if terminal.current_frame is None:
-                        time.sleep(0.01)
-                        continue
+                    # Check if tracking state has changed
+                    if current_tracking_state != last_tracking_state:
+                        if current_tracking_state:
+                            logging.info("Face tracking activated")
+                            # Reset attempt counter when manually activated
+                            tracking_attempts = 0
+                        else:
+                            logging.info("Face tracking deactivated")
+                        last_tracking_state = current_tracking_state
                     
-                    # Process the frame for face detection
-                    faces = terminal.face_tracker.detect_faces(terminal.current_frame)
-                    
-                    if faces:
-                        # Get the largest face for tracking
-                        x, y, w, h = faces[0]
+                    # Only run tracking when active
+                    if terminal.tracking_active:
+                        tracking_attempts += 1
+                        logging.info(f"Starting face tracking (attempt {tracking_attempts})")
                         
-                        # Calculate center of face and frame
-                        face_center_x = x + w // 2
-                        face_center_y = y + h // 2
-                        frame_center_x = terminal.current_frame.shape[1] // 2
-                        frame_center_y = terminal.current_frame.shape[0] // 2
-                        
-                        # Calculate tracking error (distance from center)
-                        error_x = face_center_x - frame_center_x
-                        error_y = face_center_y - frame_center_y
-                        
-                        # Apply proportional control to adjust servo positions
-                        pan_adjustment, tilt_adjustment = terminal.face_tracker.update_tracking(error_x, error_y)
-                        
-                        # Update servo positions if tracking is enabled
-                        if terminal.tracking_active and terminal.face_tracker.tracking_enabled:
-                            # Calculate new positions (assuming we have access to current positions)
-                            current_pan = pan_controller.current_position
-                            current_tilt = tilt_controller.current_position
+                        # Run face tracking with a timeout
+                        try:
+                            success = terminal.face_tracker.run_face_tracking(
+                                terminal=terminal,
+                                # Run for a limited time to allow for stopping/restarting
+                                duration=30 if tracking_attempts > 1 else 60
+                            )
                             
-                            # Set new target positions
-                            new_pan = current_pan + pan_adjustment
-                            new_tilt = current_tilt + tilt_adjustment
-                            
-                            # Ensure values are within the valid range
-                            new_pan = max(0, min(1000, new_pan))
-                            new_tilt = max(0, min(1000, new_tilt))
-                            
-                            # Update servo positions
-                            pan_controller.set_target(new_pan)
-                            tilt_controller.set_target(new_tilt)
-                            
-                        if frame_count % 10 == 0:  # Log every 10 frames
-                            logging.debug(f"Face tracking error: x={error_x}, y={error_y}")
-                    
-                except Exception as e:
-                    logger.error(f"Face tracking error: {str(e)}")
-                    traceback.print_exc()
-                    time.sleep(0.1)  # Prevent tight loop in case of recurring errors
-                    
-                # Limit update rate
-                time.sleep(0.01)
-                
+                            if not success:
+                                logging.warning("Face tracking session failed or ended")
+                                # Short pause to avoid rapid restart on failure
+                                time.sleep(2)
+                            else:
+                                logging.info("Face tracking session completed successfully")
+                        except Exception as e:
+                            logging.error(f"Error in face tracking session: {str(e)}", exc_info=True)
+                            time.sleep(5)  # Longer pause on exception
+                    else:
+                        # Don't busy-wait when tracking inactive
+                        time.sleep(0.5)
+                        
+            except Exception as e:
+                logger.error(f"Fatal error in face tracking thread: {str(e)}", exc_info=True)
+                # Don't let a crash in this thread bring down the whole program
+                pass
+        
         # Start the face tracking thread
         face_tracking_thread = threading.Thread(target=face_tracking_worker, args=(face_tracking_stop_event,), daemon=True)
         face_tracking_thread.start()
