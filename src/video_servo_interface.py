@@ -1622,6 +1622,7 @@ class TerminalHandler:
         self.face_tracker = None  # Will be initialized later
         self.tracking_active = False
         self.show_tracking_overlay = True
+        self.disable_main_servo_control = False  # Initialize servo control flag
         
     def suppress_output(self, suppress=True):
         """Temporarily suppress output"""
@@ -2270,7 +2271,9 @@ def handle_key_event(key, pan_controller, tilt_controller, terminal=None, is_new
         if hasattr(terminal, "face_tracker") and terminal.face_tracker:
             terminal.face_tracker.tracking_enabled = terminal.tracking_active
             logging.info(f"**** FACE TRACKING {'ENABLED' if terminal.tracking_active else 'DISABLED'} ****")
-            # The face_tracking_worker thread will handle setting disable_main_servo_control flag
+            # Set disable_main_servo_control flag immediately before worker thread processes it
+            terminal.disable_main_servo_control = terminal.tracking_active
+            # The face_tracking_worker thread will also handle this flag
         terminal.show_message(f"Face tracking {'enabled' if terminal.tracking_active else 'disabled'}")
         return pan_controller.target_position, tilt_controller.target_position
     
@@ -3108,6 +3111,7 @@ def main():
                 if key in [ord('a'), ord('A'), ord('d'), ord('D'), 
                           ord('w'), ord('W'), ord('s'), ord('S'), 
                           ord('c'), ord('C'), ord('t'), ord('T'),
+                          ord('f'), ord('F'), ord('v'), ord('V'),
                           ord('['), ord(']'), ord('1'), ord('2'), ord('3'), ord('4')]:
                     # Only treat as initial press if key wasn't pressed before
                     is_new_press = key not in previously_pressed_keys
