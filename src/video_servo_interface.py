@@ -1751,7 +1751,7 @@ class TerminalHandler:
         if self.tracking_active and self.show_tracking_overlay and self.face_tracker:
             try:
                 faces = self.face_tracker.detect_faces(frame)
-                if faces:
+                if len(faces) > 0:
                     # Add status line for face tracking
                     status_lines.append(f"Tracking: {len(faces)} faces detected")
                     # Draw rectangle around largest face
@@ -2270,6 +2270,7 @@ def handle_key_event(key, pan_controller, tilt_controller, terminal=None, is_new
         if hasattr(terminal, "face_tracker") and terminal.face_tracker:
             terminal.face_tracker.tracking_enabled = terminal.tracking_active
             logging.info(f"**** FACE TRACKING {'ENABLED' if terminal.tracking_active else 'DISABLED'} ****")
+            # The face_tracking_worker thread will handle setting disable_main_servo_control flag
         terminal.show_message(f"Face tracking {'enabled' if terminal.tracking_active else 'disabled'}")
         return pan_controller.target_position, tilt_controller.target_position
     
@@ -2278,6 +2279,18 @@ def handle_key_event(key, pan_controller, tilt_controller, terminal=None, is_new
         terminal.show_tracking_overlay = not terminal.show_tracking_overlay
         terminal.show_message(f"Tracking overlay {'enabled' if terminal.show_tracking_overlay else 'disabled'}")
         return pan_controller.target_position, tilt_controller.target_position
+    
+    # Check if manual servo control is disabled by face tracking or CV test
+    if terminal and hasattr(terminal, "disable_main_servo_control") and terminal.disable_main_servo_control:
+        # Ignore directional servo control keys (w, a, s, d, c)
+        if key in [ord('w'), ord('W'), ord('a'), ord('A'), ord('s'), ord('S'), ord('d'), ord('D'), ord('c'), ord('C')]:
+            if is_new_press:
+                # Show a specific message for face tracking
+                if terminal.tracking_active and hasattr(terminal, "face_tracker") and terminal.face_tracker and terminal.face_tracker.tracking_enabled:
+                    terminal.show_message("Manual servo control disabled while face tracking is active")
+                else:
+                    terminal.show_message("Manual servo control is currently disabled")
+            return pan_controller.target_position, tilt_controller.target_position
     
     # Add diagnostic test mode
     if key in [ord('t'), ord('T')]:
@@ -2616,6 +2629,8 @@ def main():
                         help="Run a test of servo movement using the face tracker module")
     parser.add_argument("--test-cv-servo-control", action="store_true",
                         help="Run a test of CV-based servo control targeting the brightest area")
+    parser.add_argument("--start-face-tracking", action="store_true",
+                        help="Start face tracking immediately at program launch")
     # Add other arguments you might have here...
     ARGS = parser.parse_args()
 
@@ -2913,6 +2928,15 @@ def main():
             terminal.face_tracker.test_servo_movement()
             logging.info("Servo movement test completed")
         
+        # If face tracking start flag is provided, enable tracking immediately
+        if ARGS.start_face_tracking and terminal.face_tracker:
+            logging.info("Starting face tracking immediately due to --start-face-tracking flag")
+            print("Enabling face tracking immediately due to command line flag")
+            terminal.tracking_active = True
+            terminal.face_tracker.tracking_enabled = True
+            # Disable main servo control while face tracking is active
+            terminal.disable_main_servo_control = True
+        
         # Create a stop event for the face tracking thread
         face_tracking_stop_event = threading.Event()
         
@@ -2944,8 +2968,12 @@ def main():
                             logging.info("Face tracking activated")
                             # Reset attempt counter when manually activated
                             tracking_attempts = 0
+                            # Disable main servo control when face tracking is active
+                            terminal.disable_main_servo_control = True
                         else:
                             logging.info("Face tracking deactivated")
+                            # Re-enable main servo control when face tracking is disabled
+                            terminal.disable_main_servo_control = False
                         last_tracking_state = current_tracking_state
                     
                     # Only run tracking when active
