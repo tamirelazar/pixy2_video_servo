@@ -31,7 +31,8 @@ class FaceTracker:
         
         face_config = config.get('face_tracking', {})
         self.min_face_size = face_config.get('min_face_size', 30)  # Updated to 30px based on test results
-        self.tracking_gain = face_config.get('tracking_gain', 0.5)
+        # Increased from 0.5 to 0.8 for more responsive tracking
+        self.tracking_gain = face_config.get('tracking_gain', 0.8)
         self.max_pan_angle = face_config.get('max_pan_angle', 90)
         self.max_tilt_angle = face_config.get('max_tilt_angle', 60)
         
@@ -318,11 +319,12 @@ class FaceTracker:
         y_error = (face_center[1] - self.frame_center[1]) / (self.frame_height / 2)
         
         # Apply tracking gain and clamp values
-        x_error = max(min(x_error * self.tracking_gain, 1.0), -1.0)
-        y_error = max(min(y_error * self.tracking_gain, 1.0), -1.0)
+        # Increased tracking gain multiplication for more aggressive correction
+        x_error = max(min(x_error * self.tracking_gain * 1.5, 1.0), -1.0)
+        y_error = max(min(y_error * self.tracking_gain * 1.5, 1.0), -1.0)
         
         self.logger.debug(f"Normalized errors - X: {x_error:.2f}, Y: {y_error:.2f}")  # More detailed error logging
-        return -x_error, -y_error  # Invert errors for correct servo direction 
+        return -x_error, -y_error  # Invert errors for correct servo direction
 
     def update_tracking(self, error_x: float, error_y: float) -> Tuple[float, float]:
         """
@@ -346,12 +348,14 @@ class FaceTracker:
             norm_error_y = max(min(error_y / frame_half_height, 1.0), -1.0)
             
             # Skip if error is very small (prevents unnecessary micro-adjustments)
-            if abs(norm_error_x) < 0.01 and abs(norm_error_y) < 0.01:
+            # Reduced from 0.01 to 0.005 to be more sensitive to small errors
+            if abs(norm_error_x) < 0.005 and abs(norm_error_y) < 0.005:
                 self.logger.debug(f"Error too small, skipping adjustment. Error: ({error_x}, {error_y})")
                 return 0.0, 0.0
             
             # Apply tracking gain and invert for correct servo direction
-            tracking_gain = 0.8  # Higher for more responsive movement
+            # Increased from 0.8 to 1.5 for more responsive movement
+            tracking_gain = 1.5  # Higher for more responsive movement
             # Note: We invert the error for correct servo movement direction
             # For pan: positive error (brightness to the right) should decrease pan value (move camera right)
             # For tilt: positive error (brightness below center) should increase tilt value (move camera down)
@@ -1165,7 +1169,8 @@ class FaceTracker:
             
             # Set up tracking parameters
             update_interval = 0.05  # seconds
-            smoothing_factor = 0.5  # Lower for more responsive movements
+            # Reduced from 0.5 to 0.3 for more responsive movements
+            smoothing_factor = 0.3  # Lower for more responsive movements
             end_time = time.time() + duration if duration else float('inf')
             
             # For tracking statistics
@@ -1356,8 +1361,8 @@ class FaceTracker:
                 # Get pan/tilt adjustments using tracking algorithm
                 pan_adjustment, tilt_adjustment = self.update_tracking(error_x, error_y)
                 
-                # Only update if there's a significant adjustment
-                if abs(pan_adjustment) > 0.1 or abs(tilt_adjustment) > 0.1:
+                # Reduced threshold from 0.1 to 0.05 for more sensitivity to small errors
+                if abs(pan_adjustment) > 0.05 or abs(tilt_adjustment) > 0.05:
                     # Calculate new positions with smoothing
                     new_pan = center_pos + pan_adjustment
                     new_tilt = center_pos + tilt_adjustment
