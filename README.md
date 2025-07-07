@@ -186,10 +186,6 @@ This project is derived from the Pixy2 library. All original Pixy2 code retains 
 
 ## Audio-Video Synchronization
 
-The system now includes robust audio-video synchronization to ensure that recorded media stays properly aligned. This resolves issues where the audio track might be out of sync with the video.
-
-Key features:
-
 - **Timestamp-Based Synchronization**: Each audio and video frame is precisely timestamped at capture time
 - **Real-time Synchronized Access**: External applications can access perfectly synchronized audio and video streams
 - **Drift Monitoring**: The system continuously monitors audio-video drift with visual indicators
