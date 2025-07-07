@@ -1,4 +1,0 @@
-numpy>=1.19.5
-opencv-python>=4.5.3
-pyaudio>=0.2.11
-matplotlib>=3.7.0 

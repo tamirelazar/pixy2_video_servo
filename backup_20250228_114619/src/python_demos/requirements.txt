@@ -1,6 +1,0 @@
-setuptools>=18.0
-wheel>=0.42.0
-numpy>=1.24.0  # Required for array operations
-opencv-python>=4.8.0  # Required for video processing
-matplotlib>=3.7.0  # Required for plotting
-pyaudio>=0.2.11  # Required for audio recording 
