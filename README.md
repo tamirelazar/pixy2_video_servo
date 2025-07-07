@@ -1,6 +1,10 @@
-# Video Servo
+# Pixy2 Video Servo Controls
 
-A Python-based video servo control system for the Pixy2 camera, enabling automated pan/tilt tracking functionality with audio recording capabilities.
+![Screenshot 2025-03-02 at 22 36 11 Medium](https://github.com/user-attachments/assets/bfb388ce-cc23-4da3-bb62-3e3ae1158c22)
+
+A Python-based video servo control system for the Pixy2 camera, enabling automated pan/tilt tracking functionality with audio recording capabilities. **This is a hobby project, and a work in progress.** Don't use this code if you're not comfortable with c++ and swig, or if you expect it to work correctly on your machine out of the box. thanks!
+
+**Next Feature**: face recognition + tracking.
 
 ## Prerequisites
 
